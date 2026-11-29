@@ -1,0 +1,16 @@
+.docname {Lead Vehicle Tracking with Camera-Radar Fusion in CARLA}
+.docdescription {Smart Vehicular Systems project report}
+.docauthors
+    - Nick Ghignatti
+.doctype {paged}
+.doclang {English}
+.theme {paperwhite} layout:{latex}
+.pageformat size:{A4}
+
+.pagemargin {bottomcenter}
+    .currentpage
+
+.tableofcontents
+
+.includeall
+    - chapters/01-introduction.qd
