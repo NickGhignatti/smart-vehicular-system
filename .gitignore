@@ -17,3 +17,7 @@ outputs/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Quarkdown report output
+quarkdown-output/
+build/

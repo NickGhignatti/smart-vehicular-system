@@ -1,0 +1,110 @@
+# Simulation environment and sensors {#sec-platform}
+
+## The CARLA simulator
+
+CARLA .cite {dosovitskiy2017carla} is an open-source simulator for autonomous driving research built on Unreal Engine.
+It follows a client-server architecture: the server runs the physics and renders the sensors,
+while clients connect over the network and control the simulation through a Python API.
+The project uses CARLA 0.9.16 with a Python 3.10 client, whose version must match the server exactly.
+
+The simulation runs in **synchronous mode** with a fixed time step of 0.05 s (20 Hz).
+In this mode the server advances only when the client requests a new tick, so every sensor reading can be matched to the simulation frame that produced it,
+and the processing time of the client does not change the simulated dynamics.
+All random choices (spawn points, vehicle models, scenario events) are drawn from a seeded generator, so every run can be reproduced.
+
+The scenarios run on **Town06** and **Town04**, which offer long straight roads with several lanes in the same direction.
+Straight sections are needed to separate the behaviour of the estimator from the lane-keeping errors of the scripted vehicles on curves,
+and the adjacent lane is used for cut-in and overtaking events.
+
+## Vehicles and reference frame
+
+The ego vehicle is a Tesla Model 3 and the lead vehicle a Lincoln MKZ 2020, chosen from the CARLA blueprint library
+(a random four-wheeled vehicle is used if a model is not available in the server build).
+Both vehicles are spawned on the same lane of a straight road segment of at least 250 m.
+
+Sensor positions are expressed in the reference frame of the ego vehicle used by CARLA (and by Unreal Engine):
+the $ x $ axis points forward, the $ y $ axis to the right and the $ z $ axis upwards, with the origin at the vehicle actor location.
+The *gap* to the lead vehicle is always measured from the front bumper of the ego vehicle to the rear bumper of the lead vehicle.
+
+## Front camera
+
+The front camera is a CARLA RGB camera (`sensor.camera.rgb`) mounted at the front of the vehicle, 1.4 m above the road.
+Its parameters are reported in .ref {tab-camera}.
+
+| Parameter          | Value                               |
+|--------------------|-------------------------------------|
+| Resolution         | 640 × 360 px                        |
+| Horizontal FOV     | 60°                                 |
+| Frame rate         | 20 Hz (one image per simulation tick) |
+| Position (x, y, z) | (1.8, 0.0, 1.4) m                   |
+| Pitch              | −6° (slightly downwards)            |
+"Front camera parameters" {#tab-camera}
+
+The resolution keeps a frame below 1 MB, which matters when the images are streamed from a remote server.
+The camera is an ideal pinhole with the principal point at the image centre, so its focal length in pixels follows from the field of view:
+
+$ f = \frac{W}{2 \tan(\mathrm{FOV}/2)} = \frac{640}{2 \tan 30°} \approx 554 \ \mathrm{px} $
+
+A field of view of 60° was preferred to the default 90° because it almost doubles the focal length:
+a car 1.85 m wide spans about 34 px at 30 m and about 20 px at 50 m, so the lead remains detectable at longer range,
+and the distance error caused by a one-pixel error in the image is roughly halved.
+The slight downward pitch keeps the wheels of the lead vehicle in view down to a gap of about 1.7 m, as needed at standstill in a queue.
+
+The vehicle is detected with a CARLA **instance-segmentation camera** (`sensor.camera.instance_segmentation`)
+with the same resolution, field of view and mounting as the RGB camera.
+It labels every pixel with the semantic class and the instance of the object it belongs to, so it gives the exact visible silhouette of each vehicle,
+including partial occlusions. Since these boxes are perfect, noise and missed detections are added to make them behave like a real detector.
+A neural detector (YOLOv8 .cite {redmon2016}) can be used instead on the RGB image.
+
+## Front radar
+
+The front radar is a CARLA radar (`sensor.other.radar`) mounted on the front bumper. Its parameters are reported in .ref {tab-radar}.
+
+| Parameter          | Value                    |
+|--------------------|--------------------------|
+| Horizontal FOV     | 30°                      |
+| Vertical FOV       | 10°                      |
+| Maximum range      | 80 m                     |
+| Points per second  | 6000 (about 300 per frame) |
+| Frame rate         | 20 Hz                    |
+| Position (x, y, z) | (2.0, 0.0, 1.0) m        |
+"Front radar parameters" {#tab-radar}
+
+The CARLA radar casts rays inside its field of view and returns, for every ray that hits an object, a detection made of four values:
+the depth $ d $ (distance along the ray), the azimuth $ \theta $, the altitude $ \varphi $ and the radial relative velocity $ v_r $ (Doppler).
+Each detection is converted to Cartesian coordinates in the radar frame:
+
+$ x = d \cos\varphi \cos\theta, \quad y = d \cos\varphi \sin\theta, \quad z = d \sin\varphi $
+
+The radar measures only the velocity component along the ray. If the relative motion is along the $ x $ axis,
+the longitudinal relative speed is recovered as $ v_x = v_r / (\cos\varphi \cos\theta) $; this does not hold for a vehicle that moves sideways, such as during a cut-in.
+
+CARLA's radar has no noise model, and its detections are exact samples of the scene geometry.
+To obtain a realistic comparison between sensors, per-point noise, frame dropouts and short-lived ghost targets are added to the radar data,
+with the same parameters for all the evaluated configurations.
+
+## Ego-vehicle speed
+
+The ego speed is read from the simulator as the norm of the ego actor velocity at every tick.
+It stands for the speed that a real vehicle obtains from wheel odometry on the vehicle bus, and it is used to convert relative speeds into absolute ones
+and by the longitudinal controller.
+
+## Sensor layout
+
+.ref {tab-layout} summarises where the sensors are mounted on the ego vehicle, and .ref {fig-layout-top} and .ref {fig-layout-side} show their positions and fields of view to scale.
+The camera sits higher and further back than the radar, so the two sensors see the lead vehicle from slightly different points of view.
+The camera covers a wider angle than the radar, both horizontally and vertically: the radar beam, only 30° wide, covers the ego lane and part of the adjacent ones at medium range,
+which is why a vehicle in the adjacent lane is seen by the camera well before the radar during a cut-in.
+
+![Top view of the sensor layout](../figures/sensor-layout-top.svg "Top view of the ego vehicle with the sensor mounting points and horizontal fields of view (radar cone truncated, actual range 80 m).") {#fig-layout-top}
+
+![Side view of the sensor layout](../figures/sensor-layout-side.svg "Side view of the ego vehicle with the mounting heights and vertical fields of view.") {#fig-layout-side}
+Their measurements are brought to a common reference (the ego front bumper) before fusion.
+
+| Sensor                 | Mount        | x [m] | z [m] | Rate  | Measures                          |
+|------------------------|--------------|-------|-------|-------|-----------------------------------|
+| RGB camera             | Front, high  | 1.8   | 1.4   | 20 Hz | Image of the scene                |
+| Instance-segmentation camera | Front, high | 1.8 | 1.4 | 20 Hz | Per-pixel class and instance  |
+| Radar                  | Front bumper | 2.0   | 1.0   | 20 Hz | Depth, azimuth, altitude, Doppler velocity |
+| Ego speed              | —            | —     | —     | 20 Hz | Speed of the ego vehicle          |
+"Sensors mounted on the ego vehicle" {#tab-layout}

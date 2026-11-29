@@ -1,0 +1,52 @@
+name: Report
+
+on:
+  push:
+    branches: [master]
+    paths: ['report/**', '.github/workflows/report.yml']
+  pull_request:
+    paths: ['report/**', '.github/workflows/report.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: quarkdown-labs/setup-quarkdown@v1
+
+      # --strict fails the job on any Quarkdown error instead of rendering an error box
+      # --pdf-no-sandbox: Ubuntu 24.04 runners block Chrome's user-namespace sandbox
+      - name: Build PDF
+        run: quarkdown c report/main.qd --strict --pdf --pdf-no-sandbox -o build/pdf --out-name report
+      - name: Build HTML
+        run: quarkdown c report/main.qd --strict -o build/html --out-name report
+
+      - id: site
+        run: echo "dir=$(dirname "$(find build/html -name index.html | head -1)")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-pdf
+          path: build/pdf
+      - if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ steps.site.outputs.dir }}
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

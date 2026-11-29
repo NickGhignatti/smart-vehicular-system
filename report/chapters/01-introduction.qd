@@ -1,0 +1,62 @@
+# Introduction
+
+## The project {#sec-project}
+
+This document is the technical report of the project developed for the *Smart Vehicular Systems* course.
+The project addresses the longitudinal safety of a vehicle that follows another one in dense, *stop-and-go* traffic:
+the ego vehicle has to keep track of the vehicle ahead (the *lead* vehicle) smoothly and reliably,
+and react to a dangerous approach either with a stable warning to the driver or with a gentle slow-down.
+
+The system is built and evaluated in the CARLA simulator .cite {dosovitskiy2017carla} and relies on three inputs only:
+
+- a front **RGB camera**, which recognises the lead vehicle and gives a monocular estimate of its distance;
+- a front **radar**, which measures range and range-rate (relative speed) of the objects ahead;
+- the **ego-vehicle speed**.
+
+The camera and radar measurements of the same target are associated and fused by a constant-velocity Kalman filter .cite {kalman1960},
+which produces a smoother estimate of the gap and of the closing speed and keeps the target alive when one sensor temporarily loses it.
+From the fused estimate the system computes the *time-to-collision* (TTC) and uses it to drive a warning widget and a basic longitudinal controller.
+
+The processing chain is organised in four stages:
+
+1. **Perception**: lead-vehicle detection in the camera image and extraction of the radar returns of the same target;
+2. **Fusion**: data association and Kalman filtering, with track management to preserve the object over time;
+3. **Decision and control**: TTC computation, warning logic with hysteresis, and a gap-keeping controller;
+4. **Evaluation**: comparison of camera-only, radar-only and fused behaviour in stop-and-go traffic and under mild occlusion.
+
+## Motivations
+
+Rear-end collisions are among the most frequent crash types, and they are typical of congested traffic,
+where the lead vehicle alternates between braking and accelerating and a moment of driver distraction is enough to close the gap.
+Forward collision warning and automatic emergency braking systems have been shown to reduce front-to-rear crash rates substantially:
+in a study on police-reported crashes in the United States, vehicles equipped with forward collision warning alone had 27% fewer rear-end striking crashes,
+and vehicles equipped with forward collision warning and automatic braking 50% fewer .cite {cicchino2017}.
+
+The usefulness of such systems depends on the quality of the estimate of the vehicle ahead.
+A warning that fires too often is ignored or switched off by the driver, while a missed or late warning defeats the purpose of the system.
+No single sensor solves the problem on its own:
+
+- the **camera** classifies objects reliably and can tell a vehicle from the background,
+  but a single camera measures distance only indirectly, with an error that grows quickly with range .cite {stein2003};
+- the **radar** measures range and range-rate directly and with good accuracy,
+  but it has a coarse angular resolution and produces spurious detections (clutter and *ghost* targets) .cite {patole2017}.
+
+Fusing the two sensors combines the strengths of each: the camera confirms that a radar target is a real vehicle in the ego lane,
+while the radar provides accurate distance and relative speed and keeps the track alive when the camera view is occluded.
+
+## Objectives and deliverables
+
+The objectives of the project are:
+
+- to estimate the gap and the closing speed with respect to the lead vehicle with **less noise** than either single sensor;
+- to produce **fewer false warnings** than the single-sensor baselines without missing critical situations;
+- to keep the estimate stable in **stop-and-go** traffic and through **mild occlusions** of the lead vehicle.
+
+The deliverables are the CARLA code, the Kalman fusion module, this report with distance and TTC plots, and a demonstration video.
+
+## Structure of the report
+
+.ref {sec-platform} describes the simulation environment and the sensors available on the ego vehicle,
+with their position and technical characteristics.
+.ref {sec-sota} reviews the state of the art on longitudinal driver assistance, on the perception sensors involved and on sensor fusion,
+and positions this work with respect to it.
