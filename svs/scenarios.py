@@ -13,6 +13,8 @@ Scenarios:
     stop_and_go  lead cycles 0 -> ~30 km/h -> 0, ego follows (main study)
     occlusion    stop_and_go + camera occlusions and an adjacent car passing by
     cut_in       stop_and_go + a car cutting in between ego and lead
+    curve_stop   synthetic only (svs.synth_curve): the lead stops right after a bend, out of
+                 sight, the ego driver is distracted and the camera blind (issue #3)
 """
 
 import math
@@ -20,7 +22,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-SCENARIOS = ("approach", "stop_and_go", "occlusion", "cut_in")
+SCENARIOS = ("approach", "stop_and_go", "occlusion", "cut_in", "curve_stop")
+SYNTH_ONLY = ("curve_stop",)     # need a road shape the CARLA runner cannot pick: synthetic world only
 
 
 @dataclass(frozen=True)
@@ -108,6 +111,10 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
     if name == "approach":
         return ScenarioPlan(name, seed, duration_s, dt, np.zeros(n), initial_gap_m=50.0,
                             ego_initial_speed_mps=0.0)
+    if name == "curve_stop":
+        # Lead and ego cruise at 8 m/s; svs.synth_curve scripts the stop and sets the events.
+        return ScenarioPlan(name, seed, duration_s, dt, np.full(n, 8.0), initial_gap_m=float(rng.uniform(16.0, 22.0)),
+                            ego_initial_speed_mps=8.0)
 
     plan = ScenarioPlan(name, seed, duration_s, dt, _stop_and_go_profile(n, dt, rng),
                         initial_gap_m=float(rng.uniform(10.0, 15.0)), ego_initial_speed_mps=0.0,
@@ -165,6 +172,8 @@ class DriverModel:
         if self.plan.event_active("distraction", t):
             closing = ego_speed - lead_speed
             if closing <= 0.1 or gap / closing > p.wake_up_ttc_s:
+                if gap <= p.min_gap and ego_speed <= 0.5:
+                    return -p.comfort_decel     # even distracted, nobody creeps into the car ahead
                 return min(free, 0.0) if ego_speed > 0.5 else free * 0.3
         dv = ego_speed - lead_speed
         s_star = p.min_gap + max(0.0, ego_speed * p.time_gap + ego_speed * dv / (2 * math.sqrt(p.max_accel * p.comfort_decel)))

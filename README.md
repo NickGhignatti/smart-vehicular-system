@@ -147,6 +147,7 @@ svs/
   config.py            .env values (machine) + parameters (code); tunables marked TUNE:
   pipeline.py          per-frame chain shared by live runs and replays
   scenarios.py         stop-and-go profile, IDM driver with distractions, events
+  synth_curve.py       synthetic "curve_stop" scenario (issue #3: stopped lead after a bend)
   synth.py             synthetic CARLA-like recordings (development only)
   evaluation.py        metrics: accuracy, noise, false / missed warnings, latency
   calibration.py       robust statistics for sensor calibration

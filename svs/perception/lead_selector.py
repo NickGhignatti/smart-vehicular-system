@@ -3,10 +3,12 @@
 Same idea as the "front corridor" of Lab4/Lab5 (keep only what is straight ahead),
 applied to boxes instead of points. A small hysteresis keeps the choice stable: the box
 that was the lead in the previous frame gets a slightly wider corridor, so a lead
-drifting near the lane edge does not flicker in and out.
+drifting near the lane edge does not flicker in and out. In a curve the corridor bends
+along the ego's predicted path (curvature = yaw rate / speed), as the radar corridor does.
 """
 
 from svs.perception.detector import iou
+from svs.perception.radar import path_lateral
 
 
 def rough_distance(det, camera, car_width_m, border_px):
@@ -33,8 +35,11 @@ class LeadSelector:
         self.previous = None  # last selected Detection
         self.misses = 0
 
-    def update(self, detections):
-        """Return the lead Detection for this frame, or None."""
+    def update(self, detections, curvature=0.0):
+        """Return the lead Detection for this frame, or None.
+
+        curvature: of the ego's predicted path, 1/m, positive = turning right (0 = straight corridor).
+        """
         best, best_d = None, float("inf")
         for det in detections:
             if det.width < self.min_box_px or det.height < self.min_box_px:
@@ -46,7 +51,7 @@ class LeadSelector:
             gate = self.lane_half_width_m
             if self.previous is not None and iou(det.box, self.previous.box) >= self.min_iou:
                 gate += self.lane_margin_m
-            if abs(self.camera.lateral_offset(det.center_u, d)) > gate:
+            if abs(self.camera.lateral_offset(det.center_u, d) - float(path_lateral(d, curvature))) > gate:
                 continue
 
             if d < best_d:

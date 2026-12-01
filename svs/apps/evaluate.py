@@ -23,7 +23,7 @@ SUMMARY_COLUMNS = [
     ("gap_noise_m", "gap noise [m]"), ("rate_rmse_mps", "closing-speed RMSE [m/s]"),
     ("rate_noise_mps", "closing-speed noise [m/s]"), ("warnings", "warnings"),
     ("false_warnings", "false"), ("false_per_min", "false / min"), ("critical_episodes", "critical episodes"),
-    ("missed", "missed"), ("latency_s", "mean latency [s]"),
+    ("missed", "missed"), ("latency_s", "mean latency [s]"), ("contacts", "contacts"),
 ]
 
 

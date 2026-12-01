@@ -26,7 +26,7 @@ from pathlib import Path
 
 from svs.config import load_config, load_overrides_file, with_overrides
 from svs.fusion.tracker import MODES
-from svs.scenarios import SCENARIOS
+from svs.scenarios import SCENARIOS, SYNTH_ONLY
 
 
 def _seeds(text):
@@ -85,7 +85,7 @@ def build_parser():
     camera.add_argument("--record", action="store_true", help="save the HUD video to OUTPUT_DIR")
 
     run = sub.add_parser("run", help="scenario with the live pipeline; saves a recording for evaluate")
-    run.add_argument("--scenario", choices=SCENARIOS, default="stop_and_go")
+    run.add_argument("--scenario", choices=[s for s in SCENARIOS if s not in SYNTH_ONLY], default="stop_and_go")
     run.add_argument("--seed", type=int, default=None, help="scenario seed (default: SEED from .env)")
     run.add_argument("--seconds", type=float, default=90.0, help="simulated duration")
     run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by ACC")

@@ -93,6 +93,8 @@ Because that is *too* perfect, we add realistic detector errors: ±1.5 px noise 
 truncated). A real detector (YOLO) can be plugged in with `--detector yolo`.
 
 ### 5.2 Lead selection — `lead_selector.py`
+
+(In curves the lane corridor bends along the ego's predicted path, see section 6.)
 The lead is the **nearest box inside our lane**: we estimate each box's lateral position and keep
 those within ±1.8 m (Lab4/5's "front corridor", applied to boxes). The box that was the lead in
 the previous frame gets a slightly wider corridor (+0.5 m): **hysteresis**, so a lead near the lane
@@ -138,6 +140,16 @@ fast the point approaches along the ray). Processing:
 The radar measures from its own mount; `svs/fusion/measurements.py` converts to the same
 bumper-to-bumper gap as the camera.
 
+### 6.1 Curves: the corridor follows the predicted path (issue #3)
+
+A straight ±1.5 m corridor loses the lead in a bend (it is meters to the side) and picks up the
+guardrail straight ahead instead. Both sensors now bend their corridor along the circle the ego
+is driving on: curvature `κ = yaw rate / speed`, path offset at distance x
+`y = (1 − √(1 − (κx)²)) / κ ≈ κx²/2`. The yaw rate comes from the ego (CARLA transform, recorded
+per frame). Limit: before the ego starts turning, the path is still straight, so a lead deep in
+the bend stays invisible until the ego turns (or until it is inside the radar's ±15°): that
+gap is what the emergency rule of section 9 covers.
+
 ## 7. Making the sensors realistic — `radar_noise.py`, detector noise
 
 CARLA's radar has **no noise model** and the segmentation camera is perfect. Without changes,
@@ -159,7 +171,10 @@ between frames the gap changes by `gap_rate · dt` and the rate stays the same, 
 accelerations of size σ_a (the lead braking/accelerating). Every frame (20 Hz):
 
 1. **Predict**: move the state forward with the model; the uncertainty P **grows**.
-   `x ← F x`, `P ← F P Fᵀ + Q`, with `F = [[1, dt], [0, 1]]` and `Q` from σ_a.
+   `x ← F x + B u`, `P ← F P Fᵀ + Q`, with `F = [[1, dt], [0, 1]]` and `Q` from σ_a. The control
+   input `u = −a_ego` (`B = [dt²/2, dt]`) is our own acceleration, known from the speed sensor:
+   only the *lead's* acceleration is unknown. Without it a hard ego brake looks like a sudden
+   lead manoeuvre and the measurements get gated out exactly when they matter (issue #3).
 2. **Update** with each available measurement; the uncertainty **shrinks**.
    - radar measures **both** gap and rate: `z = [gap, rate]`, `H = I`;
    - camera measures **only** the gap: `z = [gap]`, `H = [1, 0]`.
@@ -194,12 +209,22 @@ The filter is wrapped in a small life cycle:
 - **Gating**: a measurement too far from the prediction (NIS above the 99 % chi-square value) is
   **rejected** — probably another object (a ghost, a car in the next lane).
 - **Re-initialization**: if measurements keep being rejected for 6 frames, the lead itself changed
-  (cut-in): the track restarts on the new object.
+  (cut-in): the track restarts on the new object. A **closer vehicle** that keeps being rejected
+  (a car cutting in, a stopped car revealed after a bend) takes over after 3 consistent frames
+  (at once if the current track is only tentative), unless the camera is confirming the current
+  track.
 - **Coasting**: during short camera occlusions or radar dropouts the track continues on the
   prediction — this is the "object persistence over time" of the assignment.
 - **Fused rule**: a fused track is confirmed only after the **camera has seen it at least once**.
-  A radar-only object (ghost) therefore can never raise a warning. Once confirmed, the track keeps
+  A radar-only object (ghost) therefore cannot raise a warning. Once confirmed, the track keeps
   running on radar alone through camera occlusions.
+- **Emergency exception** (issue #3): if the camera is blind (lead around a bend, glare) a radar
+  track is confirmed alone when it is **vehicle-like** (≥ 4 returns, some above the radar mount: a
+  car is 1.5 m tall, guardrails, manholes and our simulated ghosts are not), **close** (≤ 25 m) and
+  **closing fast** (TTC < 2 s), and the camera does not see a different car in the lane. The HUD
+  shows "(radar only)". Without it, the fused system stayed silent while the ego hit a stopped car.
+- **Physical limit**: the gap never goes below 0. At contact both sensors lose the lead; a coasting
+  track used to keep integrating the closing speed (gap −10.8 m in the Town06 run).
 
 **Modes** (same filter class, so the comparison is fair): `camera` (camera updates only), `radar`
 (radar only), `fused` (both). Plus two **raw baselines** without any filter: `camera_raw` (closing
@@ -246,6 +271,16 @@ An ACC-style gap controller:
   overtaking in the next lane.
 - **cut_in**: a car merges between us and the lead → tests re-initialization.
 - **approach**: parked lead, ego drives from 50 m and stops at 5 m → sensor calibration.
+- **curve_stop** (synthetic only, `svs/synth_curve.py`): the Town06 crash of issue #3 rebuilt
+  offline. Straight road, a 25 m-radius right bend, the lead stops just after it, the ego driver
+  is distracted, the camera is blind for 4 s around the stop, and the outer guardrail is straight
+  ahead of the ego as radar clutter. The old pipeline stays silent; the new one warns radar-only
+  at ~13 m with no false warning and never a negative gap (`tests/test_curve_stop.py`).
+
+Ground truth in CARLA follows the **lane centre line from the map** (through curves and junctions,
+where road/lane ids change) and measures the gap **along the lane**. Scripted vehicles steer with
+**pure pursuit** and slow down before bends (lateral acceleration ≤ 2.5 m/s²); the old steering
+law cut corners onto the sidewalk (`tests/test_lane_keeping.py`: 1.2 m off-centre vs 0.5 m now).
 
 ## 13. Record once, replay every mode — `svs/data/recording.py`
 
@@ -346,7 +381,12 @@ results.
 - Final validation needs CARLA; open checks: radar velocity sign convention, instance-segmentation
   tags in 0.9.16, overhang calibration, pedal mapping (all covered in the session checklist).
 - Sensor degradation is simulated (CARLA has none); its parameters are a modelling choice.
-- One target (the lead); no multi-object tracking.
+- One target (the lead); no multi-object tracking. A closer object replaces the lead through
+  the re-initialization rules, not through a second track.
+- Curves: the corridors follow the *current* yaw rate, so a lead around a bend the ego has not
+  entered yet is invisible until it is within the sensor field of view; the radar-only emergency
+  rule then warns. Its "vehicle-like" height test (`radar_perception.vehicle_min_top_m`) must be
+  checked in CARLA (`svs sensors` prints `top`).
 - Ego speed comes from the simulator (exact).
 - Occlusions in CARLA runs are partly scripted (applied to the detector output), plus the real
   occlusion from the overtaking car.

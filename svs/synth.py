@@ -141,6 +141,9 @@ def _polar(xs, ys, zs, relative_speed):
 
 def generate(name, seed, cfg, duration_s=90.0):
     """Synthetic Recording of scenario `name` (see svs.scenarios) with the sensors of `cfg`."""
+    if name == "curve_stop":
+        from svs.synth_curve import generate_curve_stop     # 2-D road; imports this module
+        return generate_curve_stop(seed, cfg, duration_s)
     dt = cfg.carla.fixed_delta_seconds
     plan = make_scenario(name, seed, duration_s, dt)
     rng = np.random.default_rng(seed + 10_000)

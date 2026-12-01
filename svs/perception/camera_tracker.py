@@ -78,9 +78,10 @@ class FrontCameraTracker:
         self.lead = None
         self.measurement = None
 
-    def update(self, frame, timestamp, images):
+    def update(self, frame, timestamp, images, curvature=0.0):
+        """curvature: of the ego's predicted path (1/m, positive right), bends the lane corridor."""
         self.detections = self.detector.detect(images)
-        self.lead = self.selector.update(self.detections)
+        self.lead = self.selector.update(self.detections, curvature)
         self.measurement = None
         if self.lead is None:
             return None

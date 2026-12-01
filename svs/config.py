@@ -113,6 +113,24 @@ class RadarPerceptionConfig:
     ghosts_per_minute: float = 3.0
     ghost_duration_s: float = 0.8
     min_points: int = 2                # fewer corridor points than this = no measurement
+    # "Looks like a vehicle": enough points and returns above the radar mount (a car is ~1.5 m
+    # tall, the radar at ~1 m; guardrails, manholes and the degrader's ghosts stay below it).
+    # Only a vehicle-like radar target may confirm a fused track without the camera (FusionConfig.urgent_*).
+    # Close in, the radar's vertical field of view cannot reach that high: the threshold drops
+    # to half of what it can see (0.5 * range * tan(vertical_fov / 2)), always above the mount.
+    # TUNE: check `top` in `python -m svs sensors` on the real lead (expect > 0.1 m beyond ~3 m).
+    vehicle_min_points: int = 4
+    vehicle_min_top_m: float = 0.1
+    vertical_fov_deg: float = 10.0     # same as RadarConfig.vertical_fov
+
+
+@dataclass(frozen=True)
+class PathConfig:
+    # Predicted ego path for the sensors' lane corridors: the circle of curvature yaw rate / speed.
+    # Off (use_yaw_rate=False) the corridors are straight, as before issue #3.
+    use_yaw_rate: bool = True
+    min_speed_mps: float = 2.0         # below this yaw rate / speed is meaningless: straight corridor
+    max_curvature: float = 0.1         # 1/m (10 m radius), clamps glitches
 
 
 @dataclass(frozen=True)
@@ -120,6 +138,8 @@ class FusionConfig:
     # Constant-velocity model: white-noise acceleration of the gap (stop-and-go: lead brakes/accelerates).
     # TUNE: too small = laggy estimate on braking; too large = noisy closing speed.
     sigma_accel_mps2: float = 1.5
+    # The ego acceleration (from the speed sensor) is a known input of the prediction.
+    use_ego_accel: bool = True
     # Gating: chi-square 99% quantiles for 1 and 2 degrees of freedom.
     gate_chi2_1d: float = 6.63
     gate_chi2_2d: float = 9.21
@@ -140,6 +160,16 @@ class FusionConfig:
     # radar-only false target (ghost) can never raise a warning. Once confirmed, the track
     # keeps running on radar alone through camera occlusions.
     fused_confirm_requires_camera: bool = True
+    # ... except in an emergency: a radar-only track that is vehicle-like, close and closing in fast
+    # (TTC below urgent_ttc_s) is confirmed without waiting for the camera, which may be blind
+    # (lead around a bend, glare, occlusion). Flagged as radar_only in the estimate. Issue #3.
+    urgent_confirm: bool = True
+    urgent_ttc_s: float = 2.0
+    urgent_max_gap_m: float = 25.0
+    # A closer object that keeps being gated out (stopped car revealed after a bend, cut-in)
+    # replaces the track after this many consistent frames, instead of reinit_after.
+    reinit_closer_after: int = 3
+    reinit_closer_margin_m: float = 3.0   # "closer" = at least this much nearer than the track
 
 
 @dataclass(frozen=True)
@@ -187,6 +217,7 @@ class AppConfig:
     camera_perception: CameraPerceptionConfig = field(default_factory=CameraPerceptionConfig)
     radar: RadarConfig = field(default_factory=RadarConfig)
     radar_perception: RadarPerceptionConfig = field(default_factory=RadarPerceptionConfig)
+    path: PathConfig = field(default_factory=PathConfig)
     fusion: FusionConfig = field(default_factory=FusionConfig)
     warning: WarningConfig = field(default_factory=WarningConfig)
     control: ControlConfig = field(default_factory=ControlConfig)

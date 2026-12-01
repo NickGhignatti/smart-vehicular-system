@@ -7,6 +7,9 @@
                                                                                    |          |
                                                                ForwardCollisionWarning   GapController
 
+Both sensors select the lead inside a lane corridor bent along the ego's predicted path
+(curvature = yaw rate / speed, see path_curvature), so a lead in a curve is not lost.
+
 Perception (noise, detection, measurements) does not depend on the mode, and every random
 source is seeded per run: replaying one recording in camera / radar / fused mode gives all
 modes exactly the same measurements, so differences come from the estimator alone.
@@ -29,6 +32,13 @@ from svs.perception.radar import RadarMeasurement, extract_radar_measurements
 from svs.perception.radar_noise import RadarDegrader
 
 
+def path_curvature(yaw_rate_rps, speed_mps, cfg):
+    """Curvature (1/m, positive right) of the ego's predicted path; cfg: PathConfig."""
+    if not cfg.use_yaw_rate or speed_mps < cfg.min_speed_mps or not np.isfinite(yaw_rate_rps):
+        return 0.0
+    return float(np.clip(yaw_rate_rps / speed_mps, -cfg.max_curvature, cfg.max_curvature))
+
+
 @dataclass(frozen=True)
 class StepResult:
     timestamp: float
@@ -40,6 +50,7 @@ class StepResult:
     warning: WarningState
     command: Optional[ControlCommand]
     detections: list                         # boxes after the noise model (for drawing)
+    curvature: float = 0.0                   # predicted-path curvature used by the corridors
 
 
 class Pipeline:
@@ -65,6 +76,7 @@ class Pipeline:
         self.estimator = make_estimator(mode, cfg.fusion)
         self.warning = ForwardCollisionWarning(cfg.warning)
         self.controller = GapController(cfg.control) if with_control else None
+        self._previous_speed = None
 
     def step(self, frame, dt=None):
         """frame: svs.data.recording.FrameData; returns a StepResult."""
@@ -74,19 +86,23 @@ class Pipeline:
         detections = frame.detections
         if self.meta.replay_events:
             detections = apply_camera_events(detections, self.meta.events, frame.timestamp, self.camera_model.width)
-        camera = self.camera_tracker.update(frame.frame, frame.timestamp, {"detections": detections})
+        curvature = path_curvature(frame.ego_yaw_rate_rps, frame.ego_speed_mps, cfg.path)
+        camera = self.camera_tracker.update(frame.frame, frame.timestamp, {"detections": detections}, curvature)
         points = self.radar_degrader.apply(frame.radar_points, frame.ego_speed_mps, dt)
-        radar = extract_radar_measurements(points) if len(points) else None
+        radar = extract_radar_measurements(points, curvature=curvature) if len(points) else None
 
         camera_gap = from_camera(camera, cfg.fusion.camera_sigma_scale)
         radar_gap = from_radar(radar, self.meta.radar_bumper_offset_m, cfg.radar_perception,
                                cfg.fusion.radar_sigma_scale)
 
-        estimate = self.estimator.step(dt, camera=camera_gap, radar=radar_gap)
+        # Ego acceleration from the speed sensor: a known input of the Kalman prediction.
+        ego_accel = 0.0 if self._previous_speed is None else (frame.ego_speed_mps - self._previous_speed) / dt
+        self._previous_speed = frame.ego_speed_mps
+        estimate = self.estimator.step(dt, camera=camera_gap, radar=radar_gap, ego_accel=ego_accel)
         warning = self.warning.step(dt, estimate, frame.ego_speed_mps)
         command = self.controller.step(dt, estimate, frame.ego_speed_mps) if self.controller else None
         return StepResult(frame.timestamp, camera, radar, camera_gap, radar_gap, estimate, warning, command,
-                          self.camera_tracker.detections)
+                          self.camera_tracker.detections, curvature)
 
 
 def replay(recording, cfg, mode, seed=None):

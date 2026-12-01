@@ -7,6 +7,7 @@ positions are relative to the ego centerline, positive to the right, for both se
 (both are mounted on the centerline).
 """
 
+import math
 from dataclasses import dataclass
 from typing import Optional
 
@@ -19,6 +20,9 @@ class GapMeasurement:
     lateral_m: float
     rate_mps: Optional[float] = None   # radar only: d(gap)/dt, negative = closing in
     sigma_rate_mps: Optional[float] = None
+    # The object looks like a vehicle: always for the camera (the detector says so), for the
+    # radar when the cluster has enough points reaching above the mount (not a guardrail/ghost).
+    vehicle_like: bool = True
 
 
 def from_camera(m, sigma_scale=1.0):
@@ -44,4 +48,17 @@ def from_radar(m, bumper_offset_m, cfg, sigma_scale=1.0):
         lateral_m=m.lateral_m,
         rate_mps=m.range_rate_mps,
         sigma_rate_mps=cfg.sigma_rate_mps * sigma_scale,
+        vehicle_like=vehicle_like(m, cfg),
     )
+
+
+def vehicle_like(m, cfg):
+    """RadarMeasurement that looks like a vehicle: enough points, some above the radar mount.
+
+    The height needed is capped by what the radar can see at that range (half of its upper
+    field of view), so a lead a metre ahead still counts; it stays > 0, so returns that are
+    all below the mount (guardrail, road, manhole, ghost) never do.
+    """
+    visible = m.range_m * math.tan(math.radians(cfg.vertical_fov_deg / 2))
+    need = min(cfg.vehicle_min_top_m, 0.5 * visible)
+    return bool(m.n_points >= cfg.vehicle_min_points and m.top_m >= need)

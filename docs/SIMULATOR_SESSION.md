@@ -50,6 +50,11 @@ A window shows the camera with ground truth (GT) and radar lines. Look for:
   and `svs/perception/radar.py` passes it through unchanged. If a different version disagrees,
   negate `range_rate_mps` there.)
 - RADAR rng within ~0.5 m of GT gap (it is measured from the radar, the GT is bumper to bumper).
+- RADAR `top` (height of the highest returns above the radar mount) > +0.1 m on the parked car
+  beyond ~3 m. That is how the fused tracker tells a car from a guardrail or a ghost when it has
+  to warn on the radar alone (issue #3). If it stays below 0.1 m, lower
+  `radar_perception.vehicle_min_top_m` (e.g. `--set radar_perception.vehicle_min_top_m=0.0`) and
+  note the value.
 
 Optional: `python -m svs sensors --lateral 1.0` (lead shifted 1 m right): RADAR lat ~ +1.
 
@@ -108,10 +113,21 @@ foreach ($s in 1,11)           { python -m svs --config-file config/calibration.
 
 bash: `for s in 1 2 3 11 12 13; do python -m svs --config-file config/calibration.json run --scenario stop_and_go --seed $s --no-display; done` (same for the others).
 
-Look for in the log: no `Safety brake used` warning (if it appears, the scripted driver crashed
-into the lead: that run's warnings are still valid, but report it); `cut_in car spawned` /
-`overtake car spawned` (if "No adjacent lane", change map). Optional variety: add
-`--weather HardRainNoon` to a couple of test runs.
+Look for in the log: no `Safety brake used` / `Collision sensor fired` warning (if it appears, the
+scripted driver crashed into the lead: that run's warnings are still valid, but report it);
+`cut_in car spawned` / `overtake car spawned` (if "No adjacent lane", change map). Optional
+variety: add `--weather HardRainNoon` to a couple of test runs.
+
+**Curves are an edge case we keep on purpose** (issue #3). On Town06 the straight stretch ends
+after ~150 m and the scenarios continue through a bend, where the lead can stop out of sight of
+the sensors. Do not cut the runs short to avoid it: the evaluation covers the whole run. What
+should happen now in the curve (watch the log line every second):
+- `truth gap` stays defined through the bend (ground truth follows the lane along the map);
+- a stopped lead revealed after the bend gives `fused gap ... (radar only)  WARNING` at once if
+  the camera has not seen it yet, and never a negative gap;
+- the cars stay in their lane (no sidewalk): recordings now store `ego_lane_offset` /
+  `lead_lane_offset` (m from the lane centre) and the collision sensor, so this can be checked
+  offline instead of by eye.
 
 **Bring home `outputs/recordings/carla/`**: everything below runs offline.
 
