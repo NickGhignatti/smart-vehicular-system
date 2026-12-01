@@ -36,6 +36,7 @@ def _collect(cfg, paths):
     cal_cfg = dataclasses.replace(cfg, radar_perception=dataclasses.replace(
         cfg.radar_perception, ghosts_per_minute=0.0, frame_dropout=0.0))
     keys = ("gt_gap", "gt_rate", "gt_lateral", "cam_gap", "cam_sigma", "cam_lateral", "ground_overhang",
+            "ground_distance", "true_cam_distance", "mount_height",
             "implied_width", "radar_gap", "radar_rate", "radar_lateral", "radar_sigma", "radar_range",
             "nis_camera", "nis_radar")
     data = {k: [] for k in keys}
@@ -62,6 +63,8 @@ def _collect(cfg, paths):
                         ground = cam.ground_distance(y2)
                         if ground is not None:
                             row["ground_overhang"] = ground - true_cam_distance
+                            row.update(ground_distance=ground, true_cam_distance=true_cam_distance,
+                                       mount_height=cam.mount_height_m)
                     if x1 > border and x2 < cam.width - border:
                         row["implied_width"] = true_cam_distance / cam.width_distance(x2 - x1, 1.0)
                 if r.radar_gap is not None:
@@ -85,6 +88,23 @@ def run(cfg, paths, out_dir):
     overhang, _, n_ground = robust_stats(d["ground_overhang"])
     width, _, n_width = robust_stats(d["implied_width"])
     sigma_ratio, n_ratio = sigma_scale(d["gt_gap"], cam_err, d["cam_sigma"], EDGES)
+    # Ground plane: the box bottom is seen at tan(angle below horizon) = h / (d + overhang). With
+    # the wrong height h the error grows with distance; with the wrong overhang it is constant.
+    # Fit both by least squares in the angle (pixel noise is unbiased there): t*d = h - overhang*t.
+    height_note = ""
+    ok = np.isfinite(d["ground_distance"]) & np.isfinite(d["true_cam_distance"])
+    if ok.sum() >= 20 and np.ptp(d["true_cam_distance"][ok]) > 5.0:
+        t = d["mount_height"][ok] / d["ground_distance"][ok]
+        (h_fit, o_fit), *_ = np.linalg.lstsq(np.column_stack([np.ones_like(t), -t]),
+                                             t * d["true_cam_distance"][ok], rcond=None)
+        h_used = float(np.nanmedian(d["mount_height"]))
+        if h_fit > 0 and abs(h_fit / h_used - 1.0) > 0.03:
+            overhang = float(o_fit)
+            suggest["camera_perception.mount_height_m"] = round(float(h_fit), 3)
+            height_note = (f"- ground-plane error grows with distance: camera height {h_used:.3f} m looks wrong, "
+                           f"fitted **{h_fit:.3f} m** (overhang {o_fit:.3f} m)")
+            checks.append(f"camera height {h_used:.2f} m vs fitted {h_fit:.2f} m: apply camera_perception.mount_height_m "
+                          "and re-run")
     if n_ground:
         suggest["camera_perception.bottom_to_rear_m"] = round(overhang, 3)
     if n_width:
@@ -100,7 +120,8 @@ def run(cfg, paths, out_dir):
         f"- rear-tire overhang seen by the ground-plane method: **{overhang:.3f} m** "
         f"(config bottom_to_rear_m = {pc.bottom_to_rear_m}, {n_ground} frames)",
         f"- effective car width seen by the width method: **{width:.3f} m** "
-        f"(config car_width_m = {pc.car_width_m}, {n_width} frames)", "",
+        f"(config car_width_m = {pc.car_width_m}, {n_width} frames)",
+        height_note, "",
         "| distance bin [m] | median error [m] | robust sigma [m] | frames |", "|---|---|---|---|",
     ] + [f"| {c:.0f} | {m:+.3f} | {s:.3f} | {n} |" for c, m, s, n in binned(d["gt_gap"], cam_err, EDGES)]
     if abs(bias) > 0.3:

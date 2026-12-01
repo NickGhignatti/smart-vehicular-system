@@ -140,6 +140,13 @@ fast the point approaches along the ray). Processing:
 The radar measures from its own mount; `svs/fusion/measurements.py` converts to the same
 bumper-to-bumper gap as the camera.
 
+### 6.0 Several objects in the corridor
+
+`radar_clusters` returns every object in the corridor, nearest first. The nearest one is
+measured, unless it does not look like a vehicle (ghost, guardrail: all returns below the radar
+mount) and a farther vehicle matches the tracked lead: then the lead is measured. A nearer
+*vehicle* always wins (cut-in, stopped car).
+
 ### 6.1 Curves: the corridor follows the predicted path (issue #3)
 
 A straight ±1.5 m corridor loses the lead in a bend (it is meters to the side) and picks up the
@@ -149,6 +156,14 @@ is driving on: curvature `κ = yaw rate / speed`, path offset at distance x
 per frame). Limit: before the ego starts turning, the path is still straight, so a lead deep in
 the bend stays invisible until the ego turns (or until it is inside the radar's ±15°): that
 gap is what the emergency rule of section 9 covers.
+
+## 6.2 The camera height (the +2.5 m camera bias in Town06)
+
+Cars spawn 0.3 m above the road and drop. The camera height was measured one tick after spawning,
+in the air: 1.7 m instead of 1.4 m. The ground-plane distance is proportional to the height, so the
+camera read ~20% too far. Now the runner waits 1 s before measuring, and `calibrate` fits height
+and overhang together (`tan(angle) = h / (d + overhang)`) and suggests
+`camera_perception.mount_height_m`, which corrects old recordings offline.
 
 ## 7. Making the sensors realistic — `radar_noise.py`, detector noise
 

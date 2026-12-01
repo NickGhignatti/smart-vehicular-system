@@ -142,6 +142,12 @@ class LeadTracker:
             self.reset()
         return self._estimate(accepted_src, rejected_src, nis)
 
+    def predicted_gap(self, dt):
+        """Gap the track expects at the next step (None without a confirmed track)."""
+        if self.kf is None or self.status not in ("confirmed", "coasting"):
+            return None
+        return self.kf.gap + self.kf.gap_rate * dt
+
     # --- internals ---------------------------------------------------------------------
 
     def _agree(self, camera, radar):

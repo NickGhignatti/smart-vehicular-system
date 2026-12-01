@@ -68,21 +68,33 @@ def extract_radar_measurements(points, percentile=DEFAULT_PERCENTILE, curvature=
           far vehicle is read instead of the lead.
     """
 
-    if len(points) == 0:
-        return None
+    clusters = radar_clusters(points, percentile, curvature, max_clusters=1)
+    return clusters[0] if clusters else None
 
+
+def radar_clusters(points, percentile=DEFAULT_PERCENTILE, curvature=0.0, max_clusters=4) -> list:
+    """
+    All objects in the front corridor, nearest first, as RadarMeasurements (up to max_clusters).
+
+    The first one is what extract_radar_measurements returns; the next ones are found the same
+    way on the corridor points left beyond it. The tracker uses them when the nearest object is
+    not the tracked lead (a ghost or a guardrail in front of it), see svs.pipeline.
+    """
+    if len(points) == 0:
+        return []
     cartesian: np.ndarray = _to_cartesian(points)
     mask: np.ndarray = _front_corridor_mask(cartesian, curvature=curvature)
-    front_xyz: np.ndarray = cartesian[mask]
-    front_points: np.ndarray = points[mask]
+    xyz, pts = cartesian[mask], points[mask]
+    clusters = []
+    while len(pts) and len(clusters) < max_clusters:
+        near = _nearest_vehicle_mask(xyz, percentile)
+        clusters.append(_measure(xyz[near], pts[near], percentile))
+        xyz, pts = xyz[~near], pts[~near]
+    return clusters
 
-    if len(front_points) == 0:
-        return None
 
-    vehicle_mask: np.ndarray = _nearest_vehicle_mask(front_xyz, percentile)
-    front_xyz = front_xyz[vehicle_mask]
-    front_points = front_points[vehicle_mask]
-
+def _measure(front_xyz, front_points, percentile) -> RadarMeasurement:
+    """One RadarMeasurement from the points of one object."""
     # Radial velocity -> longitudinal one.
     longitudinal_velocity = front_points[:, VELOCITY] / (
         np.cos(front_points[:, ALTITUDE]) * np.cos(front_points[:, AZIMUTH]))

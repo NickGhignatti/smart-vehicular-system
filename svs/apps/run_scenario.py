@@ -29,7 +29,7 @@ import carla
 import cv2
 import numpy as np
 
-from svs.apps.common import bumper_offset, camera_height_above_road, open_video_writer
+from svs.apps.common import bumper_offset, camera_height_above_road, open_video_writer, settle
 from svs.control.speed import AccelToSpeed, SpeedController
 from svs.data.recording import FrameData, Recording, RecordingMeta
 from svs.hud import draw_warning_hud
@@ -118,7 +118,7 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
             clean_detector, yolo = None, YoloDetector(pcfg.yolo_model, pcfg.yolo_confidence)
         sync.add("radar", sim.track(spawn_radar(world, ego, cfg.radar)))
         collisions = CollisionLog(sim.track(spawn_collision_sensor(world, ego)))
-        sync.get(sim.tick())
+        settle(sim, sync)          # cars rest on the road before measuring the camera height
 
         meta = RecordingMeta(
             source="carla", scenario=scenario, seed=seed, dt=dt, camera=asdict(cfg.camera),

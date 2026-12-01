@@ -89,7 +89,12 @@ python -m svs calibrate "outputs/recordings/carla/approach_*.npz"
 
 Read `outputs/calibration/calibration.md`. **GATE**:
 - radar range-rate sign agreement ~100% (otherwise see step 2);
-- camera: suggested `bottom_to_rear_m` and `car_width_m` are plausible (0.5-1.2 m, 1.7-2.1 m).
+- camera: suggested `bottom_to_rear_m` and `car_width_m` are plausible (0.5-1.2 m, 1.7-2.1 m);
+- no "camera height" check. The run log prints `Camera x.xx m above road`: it must be ~1.4 m.
+  Recordings made before the settle fix measured ~1.7 m (car still dropping after spawn), which
+  made the camera read ~20% too far (+2.5 m in the Town06 runs). `calibrate` detects it and
+  suggests `camera_perception.mount_height_m`: applying calibration.json fixes those old
+  recordings offline, no need to record them again.
 
 Apply and verify (both should now show |bias| < 0.3 m and sigma ratio 0.7-1.4):
 

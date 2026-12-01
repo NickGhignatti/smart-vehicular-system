@@ -84,3 +84,13 @@ def test_offline_cli_end_to_end(tmp_path):
     assert "fused" in summary and "SYNTHETIC" in summary
     with pytest.raises(SystemExit):
         main(["evaluate", str(tmp_path / "nothing_here*.npz")])
+
+
+def test_spawn_falls_back_to_a_shorter_straight(cfg, monkeypatch):
+    """Town06 has no 250 m straight lane: spawning must use a shorter one instead of failing."""
+    import random
+    from svs.sim.spawn import spawn_ego_and_lead
+    monkeypatch.setattr(fake_carla, "ROAD_LENGTH", 200.0)
+    world = fake_carla.FakeClient().get_world()
+    ego, lead, start = spawn_ego_and_lead(world, random.Random(1), gap_m=25.0, straight_len_m=250.0)
+    assert start.x == pytest.approx(20.0) and lead.x > ego.x

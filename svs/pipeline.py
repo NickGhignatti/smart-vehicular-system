@@ -28,7 +28,7 @@ from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.camera_tracker import CameraMeasurement, FrontCameraTracker
 from svs.perception.detector import ReplayDetector
 from svs.perception.occlusion import apply_camera_events
-from svs.perception.radar import RadarMeasurement, extract_radar_measurements
+from svs.perception.radar import RadarMeasurement, radar_clusters
 from svs.perception.radar_noise import RadarDegrader
 
 
@@ -63,9 +63,10 @@ class Pipeline:
         self.meta = meta
         self.mode = mode
         cam = meta.camera
-        self.camera_model = PinholeCamera(int(cam["width"]), int(cam["height"]), float(cam["fov"]),
-                                          meta.camera_mount_height_m, float(cam["pitch"]))
         pc = cfg.camera_perception
+        height = pc.mount_height_m if pc.mount_height_m > 0 else meta.camera_mount_height_m
+        self.camera_model = PinholeCamera(int(cam["width"]), int(cam["height"]), float(cam["fov"]),
+                                          height, float(cam["pitch"]))
         noisy = meta.detector == "instance"   # real detectors (YOLO) already have their own noise
         rng_camera, rng_radar = (np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(2))
         detector = ReplayDetector(self.camera_model.width, self.camera_model.height,
@@ -89,11 +90,9 @@ class Pipeline:
         curvature = path_curvature(frame.ego_yaw_rate_rps, frame.ego_speed_mps, cfg.path)
         camera = self.camera_tracker.update(frame.frame, frame.timestamp, {"detections": detections}, curvature)
         points = self.radar_degrader.apply(frame.radar_points, frame.ego_speed_mps, dt)
-        radar = extract_radar_measurements(points, curvature=curvature) if len(points) else None
-
+        clusters = radar_clusters(points, curvature=curvature) if len(points) else []
+        radar, radar_gap = self._associate_radar(clusters, dt)
         camera_gap = from_camera(camera, cfg.fusion.camera_sigma_scale)
-        radar_gap = from_radar(radar, self.meta.radar_bumper_offset_m, cfg.radar_perception,
-                               cfg.fusion.radar_sigma_scale)
 
         # Ego acceleration from the speed sensor: a known input of the Kalman prediction.
         ego_accel = 0.0 if self._previous_speed is None else (frame.ego_speed_mps - self._previous_speed) / dt
@@ -103,6 +102,26 @@ class Pipeline:
         command = self.controller.step(dt, estimate, frame.ego_speed_mps) if self.controller else None
         return StepResult(frame.timestamp, camera, radar, camera_gap, radar_gap, estimate, warning, command,
                           self.camera_tracker.detections, curvature)
+
+    def _radar_gap(self, m):
+        return from_radar(m, self.meta.radar_bumper_offset_m, self.cfg.radar_perception,
+                          self.cfg.fusion.radar_sigma_scale)
+
+    def _associate_radar(self, clusters, dt):
+        """Pick the radar object to measure: the nearest one, unless it does not look like a vehicle
+        (ghost, guardrail) and a farther one matches the tracked lead's prediction. A nearer
+        *vehicle* always wins (cut-in, stopped car): the tracker decides whether it is the new lead."""
+        if not clusters:
+            return None, None
+        nearest = (clusters[0], self._radar_gap(clusters[0]))
+        predicted = getattr(self.estimator, "predicted_gap", lambda dt: None)(dt)
+        if predicted is None or len(clusters) == 1 or (nearest[1] is not None and nearest[1].vehicle_like):
+            return nearest
+        for m in clusters[1:]:
+            g = self._radar_gap(m)
+            if g is not None and g.vehicle_like and abs(g.gap_m - predicted) <= 3.0 * g.sigma_gap_m + 1.0:
+                return m, g
+        return nearest
 
 
 def replay(recording, cfg, mode, seed=None):

@@ -68,6 +68,10 @@ class CameraPerceptionConfig:
     # The lowest visible point of the lead is its rear tires, ahead of its rear bumper.
     # TUNE: `python -m svs calibrate` reports the camera bias on an approach recording.
     bottom_to_rear_m: float = 0.9
+    # Camera height above the road. 0 = use the height measured at the start of each run (stored in
+    # the recording). TUNE: `calibrate` suggests it when the ground-plane error grows with distance
+    # (wrong height), e.g. for recordings made before the settle fix (measured 1.7 m vs 1.4 m).
+    mount_height_m: float = 0.0
     min_box_px: int = 12
     border_px: int = 2
     # Instance-segmentation detector: perfect boxes, so add noise to behave like a real detector.

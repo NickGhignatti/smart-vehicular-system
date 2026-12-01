@@ -16,7 +16,7 @@ import carla
 import cv2
 import numpy as np
 
-from svs.apps.common import (bumper_offset, camera_height_above_road, draw_hud, fmt, open_video_writer,
+from svs.apps.common import (bumper_offset, camera_height_above_road, draw_hud, fmt, open_video_writer, settle,
                              speed_control)
 from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.camera_tracker import FrontCameraTracker
@@ -73,7 +73,7 @@ def run(cfg, seconds=60.0, display=True, record_path=None, detector_name=None):
                 blueprint="sensor.camera.instance_segmentation")))
 
         # One tick so the sensors exist in the world, then measure the real mount geometry.
-        sync.get(sim.tick())
+        settle(sim, sync)          # cars rest on the road before measuring the camera height
         mount_height = camera_height_above_road(sim.world, rgb_camera)
         offset = bumper_offset(ego, cfg.camera.x)
         log.info("Camera %.2f m above the road, ego bumper %.2f m ahead of it, detector=%s",

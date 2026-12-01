@@ -267,3 +267,46 @@ def test_curve_stop_fused_warns_in_time_and_stays_physical(curve_recordings):
         assert np.nanmax(err) < 2.0                                             # never confirmed on the guardrail
         rows, _ = evaluate_recording(rec, cfg, modes=("fused",))
         assert rows[0]["false_warnings"] == 0 and rows[0]["missed"] == 0
+
+
+# --- camera height (the +2.5 m camera bias of the Town06 runs) -------------------------------------
+
+def test_calibrate_recovers_a_wrong_camera_height(tmp_path):
+    """Recordings measured the camera 0.3 m too high (car not yet resting on the road): the
+    ground-plane distance came out ~20% long. calibrate must suggest the true height and overhang,
+    and applying it must remove the bias."""
+    from svs.apps import calibrate
+    rec = generate("approach", 1, load_config(), 40.0)
+    rec.meta.camera_mount_height_m = 1.7                    # true: 1.4 (CameraConfig.z)
+    path = rec.save(tmp_path / "approach.npz")
+    suggest, checks = calibrate.run(load_config(), [path], tmp_path / "cal")
+    assert suggest["camera_perception.mount_height_m"] == pytest.approx(1.4, abs=0.05)
+    assert suggest["camera_perception.bottom_to_rear_m"] == pytest.approx(0.9, abs=0.15)
+    assert any("camera height" in c for c in checks)
+    fixed = with_overrides(load_config(), {k: v for k, v in suggest.items() if k.startswith("camera_perception")})
+    s = series(rec, replay(rec, fixed, "camera"))
+    err = s["camera_gap"] - s["gt_gap"]
+    assert abs(np.nanmedian(err)) < 0.3
+    again, checks = calibrate.run(fixed, [path], tmp_path / "cal2")
+    assert "camera_perception.mount_height_m" not in again   # consistent now
+
+
+# --- radar association with the track --------------------------------------------------------------
+
+def test_radar_measures_the_tracked_lead_behind_low_clutter():
+    from svs.perception.radar import radar_clusters
+    from svs.pipeline import Pipeline
+    cfg = with_overrides(load_config(), {"radar_perception.ghosts_per_minute": 0.0,
+                                         "radar_perception.frame_dropout": 0.0})
+    lead = lead_points(30.0, 0.0, velocity=0.0)
+    clutter = rail_points(15.0, 0.0)
+    clusters = radar_clusters(np.vstack([lead, clutter]))
+    assert [round(c.range_m) for c in clusters] == [15, 30]
+    pipe = Pipeline(cfg, make_meta(), "radar", seed=1)
+    for i in range(20):                                    # track established on the lead
+        pipe.step(FrameData(i, i * DT, 8.0, [], lead))
+    r = pipe.step(FrameData(20, 1.0, 8.0, [], np.vstack([lead, clutter])))
+    assert r.radar_gap.gap_m == pytest.approx(30.0 - 0.4, abs=0.5)    # not the rail at 15 m
+    car = lead_points(15.0, 0.0, velocity=-8.0)            # a nearer *vehicle* still wins
+    r = pipe.step(FrameData(21, 1.05, 8.0, [], np.vstack([lead, car])))
+    assert r.radar_gap.gap_m == pytest.approx(15.0 - 0.4, abs=0.5)
