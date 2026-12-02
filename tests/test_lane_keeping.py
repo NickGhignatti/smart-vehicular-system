@@ -151,3 +151,45 @@ def test_route_truth_measures_the_gap_along_the_lane():
     lead0 = make_car(30.0, speed=5.0)
     assert nearest_lead_truth(ego0, [lead0], route_xy=straight).gap_m == pytest.approx(
         nearest_lead_truth(ego0, [lead0]).gap_m, abs=1e-6)
+
+
+def test_next_in_lane_takes_the_straight_branch_at_a_junction():
+    """Town06: right-turn and straight branches share lane id and initial heading (issue #3)."""
+    from types import SimpleNamespace as NS
+    from svs.sim.traffic import next_in_lane
+
+    def wp(yaw, lane_id=-3, branches=(), end=None):
+        w = NS(lane_id=lane_id, transform=NS(rotation=NS(yaw=yaw)))
+        w.next = lambda d: list(branches)
+        w.next_until_lane_end = lambda d: [end or w]
+        return w
+
+    right = wp(0.2, end=wp(-47.6))
+    straight = wp(0.2, end=wp(0.2))
+    other_lane = wp(0.2, lane_id=-2, end=wp(0.2))
+    assert next_in_lane(wp(0.2, branches=[right, straight]), 2.0, -3) is straight
+    assert next_in_lane(wp(0.2, branches=[other_lane, right]), 2.0, -3) is right   # lane id still wins
+
+
+def test_lane_waypoint_stays_on_the_straight_branch_inside_a_junction():
+    """get_waypoint returns the overlapping right-turn road inside the junction; the keeper ignores it."""
+    from types import SimpleNamespace as NS
+    from svs.sim.traffic import LaneKeeper
+
+    def wp(x, y, yaw=0.0, junction=False, nxt=None):
+        w = NS(lane_id=-3, is_junction=junction,
+               transform=NS(location=carla.Location(x=x, y=y), rotation=NS(yaw=yaw)))
+        w.next = lambda d: [nxt(w.transform.location.x + d)] if nxt else []
+        w.next_until_lane_end = lambda d: [w]
+        return w
+
+    straight = lambda x: wp(x, 0.0, junction=10.0 <= x <= 40.0, nxt=straight)
+    turning = wp(20.0, 1.5, yaw=-30.0, junction=True)       # what get_waypoint returns at x=20
+    car = NS(location=carla.Location(x=5.0, y=0.0))
+    carla_map = NS(get_waypoint=lambda loc, **kw: turning if loc.x >= 10.0 else straight(loc.x))
+    keeper = LaneKeeper.__new__(LaneKeeper)
+    keeper.map, keeper.vehicle, keeper.lane_id, keeper._entry = carla_map, NS(get_location=lambda: car.location), -3, None
+    assert keeper.lane_waypoint().transform.location.x == 5.0
+    car.location = carla.Location(x=20.0, y=0.0)
+    got = keeper.lane_waypoint()
+    assert got is not turning and got.transform.location.y == 0.0 and abs(got.transform.location.x - 20.0) < 1.0
