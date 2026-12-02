@@ -89,3 +89,18 @@ def test_phantom_jam_starts_at_cruise_and_the_brake_hits_the_planned_car(cfg, fr
 def test_jam_cut_in_squeezes_a_car_in_front_of_the_ego(cfg, frames):
     run(cfg, "jam_cut_in", 3, 46.0)                 # the cut-in starts between 25 s and 40 s
     assert max(len(f) for f in frames) == 1 + JAM_CARS + 1
+    in_lane = [f for f in frames if sum(abs(c[1]) < 1.0 for c in f) == 1 + JAM_CARS + 1]
+    assert in_lane                                  # the cutter ends up in the ego lane, in front of the ego
+    assert min(min(lane_gaps(f)) for f in in_lane) > 0.3
+
+
+def test_cut_in_waits_for_a_moving_gap():
+    from types import SimpleNamespace as NS
+    event = make_scenario("jam_cut_in", 3).events_of("cut_in")[0]
+    gap = lambda g, v_lead=5.0: NS(gap_m=g, lead_speed_mps=v_lead)
+    t = event.t_start + 1.0
+    assert run_scenario._cut_in_gap(t, event, gap(14.0), 5.0) == 14.0
+    assert run_scenario._cut_in_gap(event.t_start - 1.0, event, gap(14.0), 5.0) is None   # not yet
+    assert run_scenario._cut_in_gap(t, event, gap(14.0), 0.5) is None                     # standing queue
+    assert run_scenario._cut_in_gap(t, event, gap(6.0), 5.0) is None                      # no room
+    assert run_scenario._cut_in_gap(t, event, None, 5.0) is None                          # nothing ahead

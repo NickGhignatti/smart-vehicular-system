@@ -105,6 +105,7 @@ class LaneKeeper:
         self.max_lookahead_m = max_lookahead_m
         self.max_steer = max_steer
         self._entry = None          # last lane waypoint outside a junction
+        self.follow = None          # another LaneKeeper whose lane this vehicle moves into (cut-in)
         extent = getattr(getattr(vehicle, "bounding_box", None), "extent", None)
         half_length = extent.x if extent is not None else 2.3
         self.wheelbase_m = 1.2 * half_length                 # ~2.9 m for a 4.8 m long car
@@ -114,6 +115,8 @@ class LaneKeeper:
     def lane_waypoint(self):
         """Waypoint of the vehicle's position in the lane it keeps (its current lane if that one is gone)."""
         location = self.vehicle.get_location()
+        if getattr(self, "follow", None) is not None:
+            return self._followed_lane_waypoint(location)
         wp = driving_waypoint(self.map, location)
         if wp is None:
             return None
@@ -135,6 +138,20 @@ class LaneKeeper:
                 break
             inside = inside or cur.is_junction
         return best
+
+    def _followed_lane_waypoint(self, location):
+        """The followed vehicle's lane at our position along it. By geometry, not lane id: next to
+        each other, two lanes of the same direction can have ids of opposite sign (Town06)."""
+        base = self.follow.lane_waypoint()
+        if base is None:
+            return None
+        origin, forward = base.transform.location, base.transform.get_forward_vector()
+        ahead = (location.x - origin.x) * forward.x + (location.y - origin.y) * forward.y
+        if ahead > 0.5:
+            return next_in_lane(base, ahead, self.follow.lane_id) or base
+        if ahead < -0.5:
+            return (base.previous(-ahead) or [base])[0]
+        return base
 
     def steer(self):
         tf = self.vehicle.get_transform()

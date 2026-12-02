@@ -38,6 +38,7 @@ from svs.pipeline import Pipeline
 from svs.scenarios import (NEIGHBOR_OFFSETS_M, NEIGHBOR_SPEED_FACTOR, DriverModel, approach_accel, follower_driver,
                             make_scenario)
 from svs.sim.ground_truth import lead_truth, nearest_lead_truth, speed_mps
+from svs.synth import cut_in_possible
 from svs.sim.sensors import SensorSync, image_to_bgr, image_to_bgra, radar_to_array, spawn_camera, spawn_radar
 from svs.sim.session import CarlaSession
 from svs.sim.spawn import follow_spectator, pick_vehicle_bp, spawn_column
@@ -47,6 +48,10 @@ from svs.sim.traffic import (LaneKeeper, adjacent_lane, driving_waypoint, lane_r
 log = logging.getLogger(__name__)
 
 SAFETY_GAP_M = 1.0
+CUT_IN_MIN_GAP_M = 12.0      # bumper gap ego -> car ahead the cutter needs (car + ~3.5 m on each side)
+CUT_IN_MIN_EGO_SPEED = 2.0   # m/s: cut in while the traffic moves, not into a standing queue
+CUT_IN_LANE_ENTRY_S = 3.5    # time the cutter takes to be in our lane (~3-4 s on Town06; checked by cut_in_possible)
+CUT_IN_MAX_WAIT_S = 30.0     # after the planned start, give up if no gap opens
 TRUTH_HORIZON_M = 100.0     # how far ahead along the lane the ground truth looks for the lead
 
 
@@ -165,10 +170,17 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                     # Start the centre line a bit behind the ego so its own projection is on it.
                     start = (lane_wp.previous(5.0) or [lane_wp])[0] if hasattr(lane_wp, "previous") else lane_wp
                     route = lane_route(start, TRUTH_HORIZON_M + 5.0, lane_id=ego_lane.lane_id)
-                    truth = nearest_lead_truth(ego, vehicles, 0.5 * getattr(lane_wp, "lane_width", 3.5), route_xy=route)
+                    half = 0.5 * getattr(lane_wp, "lane_width", 3.5)
+                    truth = nearest_lead_truth(ego, vehicles, half, route_xy=route)
+                    driver_view = truth
+                    cutter = others.get("cut_in")
+                    if cutter is not None:      # indicator on: the driver lets it in as soon as it is ahead
+                        merging = lead_truth(ego, cutter.actor)
+                        if merging.gap_m > -1.0 and (driver_view is None or merging.gap_m < driver_view.gap_m):
+                            driver_view = merging
                 else:
-                    truth = nearest_lead_truth(ego, vehicles)
-                collided = collisions.since(frame)
+                    truth = driver_view = nearest_lead_truth(ego, vehicles)
+                collided = collisions.since(frame, t)
                 contacts += collided
 
                 # --- perception input ---
@@ -198,16 +210,17 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                     car.drive_accel(dt, car_driver.accel(t, speed_mps(car.actor), seen.gap_m, seen.lead_speed_mps))
                 for car in neighbors:
                     car.drive(dt, NEIGHBOR_SPEED_FACTOR * float(plan.lead_speed[step]))
-                _update_events(world, carla_map, plan, t, ego, lead, vehicles, others, sim, rng, ego_v)
+                _update_events(world, carla_map, plan, t, ego, lead, vehicles, others, sim, rng, ego_v, truth, meta)
                 for role, car in others.items():
                     if car is None:
                         continue
                     if role == "overtake":
                         car.drive(dt, ego_v + 3.0)
-                    else:   # cut-in car: follows the old lead like a normal driver
-                        own = nearest_lead_truth(car.actor, [lead])
-                        car.drive_accel(dt, cut_in_driver.accel(t, speed_mps(car.actor), own.gap_m if own else None,
-                                                                own.lead_speed_mps if own else 0.0))
+                    else:   # cut-in car: follows the car ahead of the ego, also before it is in our lane
+                        own = lead_truth(car.actor, lead)
+                        ahead = own.gap_m > -1.0
+                        car.drive_accel(dt, cut_in_driver.accel(t, speed_mps(car.actor), own.gap_m if ahead else None,
+                                                                own.lead_speed_mps if ahead else 0.0))
 
                 # --- ego ---
                 if control == "acc":
@@ -216,8 +229,8 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                     if cmd.reason in ("follow", "cruise") and ego_v > 1.0:
                         accel_log.append((cmd.accel_mps2, (ego_v - previous_v) / dt))
                 else:
-                    gap = truth.gap_m if truth else None
-                    lead_v = truth.lead_speed_mps if truth else 0.0
+                    gap = driver_view.gap_m if driver_view else None          # what the scripted driver reacts to
+                    lead_v = driver_view.lead_speed_mps if driver_view else 0.0
                     accel = approach_accel(gap, ego_v) if scenario == "approach" else driver.accel(t, ego_v, gap, lead_v)
                     target = min(ego_reference.step(dt, accel, ego_v), ego_lane.curve_speed())
                     throttle, brake = ego_speed_ctrl.step(dt, ego_v, target)
@@ -230,6 +243,15 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
 
                 # --- display ---
                 if step % log_every == 0:
+                    cutter = others.get("cut_in")
+                    if cutter is not None:
+                        ctf = cutter.actor.get_transform()
+                        fwd, right = ego_tf.get_forward_vector(), ego_tf.get_right_vector()
+                        dx, dy = ctf.location.x - ego_tf.location.x, ctf.location.y - ego_tf.location.y
+                        cwp = cutter.lane.lane_waypoint()
+                        log.debug("cut_in car: %+.1f m ahead, %+.1f m right of the ego, %.1f km/h, lane %s -> %s",
+                                  dx * fwd.x + dy * fwd.y, dx * right.x + dy * right.y, speed_mps(cutter.actor) * 3.6,
+                                  getattr(cwp, "lane_id", None), cutter.lane.lane_id)
                     e = result.estimate
                     log.info("t=%5.1f ego %4.1f km/h | truth gap %s | %s gap %s TTC %s%s%s", t, ego_v * 3.6,
                              f"{truth.gap_m:5.1f}" if truth else "  -- ", mode,
@@ -256,7 +278,8 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
             if safety_brakes:
                 log.warning("Safety brake used on %d frames (ground-truth gap < %.1f m)", safety_brakes, SAFETY_GAP_M)
             if contacts:
-                log.warning("Collision sensor fired on %d frames", contacts)
+                log.warning("Collision sensor fired on %d frames (%s)", contacts,
+                            ", ".join(f"{name}: {n}" for name, n in collisions.per_actor.items()))
             if accel_log:
                 pedal_mapping_report(np.array(accel_log), cfg.control)
     return out
@@ -271,14 +294,41 @@ class CollisionLog:
     """Frames in which the ego collision sensor fired (events come asynchronously, by frame)."""
 
     def __init__(self, sensor):
-        self._frames = []
-        sensor.listen(lambda event: self._frames.append(event.frame))
+        self._events = []
+        self.per_actor = {}         # actor name -> frames in contact
+        # Read the event inside the callback: CARLA sensor data is not meant to outlive it.
+        sensor.listen(lambda event: self._events.append((event.frame, _actor_name(event.other_actor), _impact(event))))
 
-    def since(self, frame):
-        """True if a collision was reported up to `frame` and not yet returned."""
-        hit = any(f <= frame for f in self._frames)
-        self._frames = [f for f in self._frames if f > frame]
-        return hit
+    def since(self, frame, t=0.0):
+        """True if a collision was reported up to `frame` and not yet returned; logs the first
+        contact with each actor (who, and whether the impulse is longitudinal or lateral)."""
+        hit = [e for e in self._events if e[0] <= frame]
+        self._events = [e for e in self._events if e[0] > frame]
+        names = {}
+        for _, name, impact in hit:
+            names.setdefault(name, impact)
+        for name, impact in names.items():
+            if name not in self.per_actor:
+                log.warning("t=%.1f s: collision with %s%s", t, name, impact)
+            self.per_actor[name] = self.per_actor.get(name, 0) + 1
+        return bool(hit)
+
+
+def _actor_name(actor):
+    role = getattr(actor, "attributes", {}).get("role_name", "")
+    type_id = getattr(actor, "type_id", "?")
+    return f"{role} ({type_id})" if role else type_id
+
+
+def _impact(event):
+    """', front/rear impact, impulse N N*s' in the ego frame, or '' when the event has no impulse."""
+    imp, tf = getattr(event, "normal_impulse", None), getattr(event, "transform", None)
+    if imp is None or tf is None:
+        return ""
+    fwd, right = tf.get_forward_vector(), tf.get_right_vector()
+    lon, lat = imp.x * fwd.x + imp.y * fwd.y, imp.x * right.x + imp.y * right.y
+    kind = "front/rear" if abs(lon) >= abs(lat) else ("side (from the left)" if lat < 0 else "side (from the right)")
+    return f", {kind} impact, impulse {math.hypot(lon, lat):.0f} N*s"
 
 
 def pedal_mapping_report(log_array, ccfg, lag_frames=6):
@@ -321,12 +371,35 @@ def _spawn_neighbors(world, carla_map, plan, start_wp, sim, vehicles, rng):
     return cars
 
 
-def _update_events(world, carla_map, plan, t, ego, lead, vehicles, others, sim, rng, ego_v):
-    """Spawn the overtaking / cut-in cars when their events start."""
+def _cut_in_gap(t, event, truth, ego_v):
+    """Gap to cut into now (m), or None: from the planned start on, wait for a moving gap the car fits in."""
+    if t < event.t_start or truth is None or ego_v < CUT_IN_MIN_EGO_SPEED or truth.gap_m < CUT_IN_MIN_GAP_M:
+        return None
+    if not cut_in_possible(truth.gap_m, _cut_in_speed(truth, ego_v), ego_v, CUT_IN_LANE_ENTRY_S):
+        return None
+    return truth.gap_m
+
+
+def _cut_in_speed(truth, ego_v):
+    """The cutter moves with the traffic: never slower than the ego, or the ego runs into it while it changes lane."""
+    return max(truth.lead_speed_mps, ego_v)
+
+
+def _update_events(world, carla_map, plan, t, ego, lead, vehicles, others, sim, rng, ego_v, truth=None, meta=None):
+    """Spawn the overtaking car when its event starts, the cut-in car when a gap opens after its start."""
     ego_wp = driving_waypoint(carla_map, ego.get_location())
     for event in plan.events:
-        if not event.active(t) or event.kind not in ("overtake", "cut_in") or event.kind in others:
+        if event.kind not in ("overtake", "cut_in") or event.kind in others:
             continue
+        if event.kind == "overtake" and not event.active(t):
+            continue
+        if event.kind == "cut_in":
+            gap = _cut_in_gap(t, event, truth, ego_v)
+            if gap is None:
+                if t > event.t_start + CUT_IN_MAX_WAIT_S:
+                    log.warning("No gap for the cut-in within %.0f s of t=%.1f s; skipped", CUT_IN_MAX_WAIT_S, event.t_start)
+                    others[event.kind] = None
+                continue
         side = adjacent_lane(ego_wp)
         if side is None:
             log.warning("No adjacent lane for the %s event at t=%.1f s; skipped", event.kind, t)
@@ -336,16 +409,28 @@ def _update_events(world, carla_map, plan, t, ego, lead, vehicles, others, sim, 
         if event.kind == "overtake":
             actor = spawn_in_lane(world, bp, ego_wp, -10.0, side, speed_mps=ego_v + 3.0)
         else:
-            gap = ego.get_location().distance(lead.get_location())
-            actor = spawn_in_lane(world, bp, ego_wp, 0.5 * gap, side, speed_mps=speed_mps(lead))
+            # Centred in the free gap, at the speed of the car ahead (like svs.synth).
+            ego_half = getattr(getattr(ego, "bounding_box", None), "extent", carla.Vector3D(2.4, 0, 0)).x
+            actor = spawn_in_lane(world, bp, ego_wp, ego_half + 0.5 * gap, side, speed_mps=_cut_in_speed(truth, ego_v))
         if actor is None:
+            if event.kind == "cut_in":
+                continue                       # something in the adjacent lane: try again next frame
             log.warning("Could not spawn the %s car at t=%.1f s", event.kind, t)
             others[event.kind] = None
             continue
         sim.track(actor)
         vehicles.append(actor)
-        car = ScriptedVehicle(carla_map, actor, side.lane_id)
         if event.kind == "cut_in":
-            car.lane.lane_id = ego_wp.lane_id      # steer into our lane: the cut-in
+            car = ScriptedVehicle(carla_map, actor, side.lane_id, initial_speed=_cut_in_speed(truth, ego_v))
+            car.lane.follow = LaneKeeper(carla_map, ego)       # steer into our lane: the cut-in
+            car.lane.lane_id = car.lane.follow.lane_id
+        else:
+            car = ScriptedVehicle(carla_map, actor, side.lane_id)
         others[event.kind] = car
-        log.info("t=%.1f s: %s car spawned", t, event.kind)
+        if event.kind == "cut_in":
+            log.info("t=%.1f s: cut_in car spawned in a %.1f m gap (ego %.1f km/h)", t, gap, ego_v * 3.6)
+            if meta is not None:              # the recording keeps the real window, not the planned one
+                meta.events = [[t, t + event.t_end - event.t_start, k, v] if k == "cut_in" else [s, e, k, v]
+                               for s, e, k, v in meta.events]
+        else:
+            log.info("t=%.1f s: %s car spawned", t, event.kind)
