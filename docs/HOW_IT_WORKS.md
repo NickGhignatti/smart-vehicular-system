@@ -274,6 +274,14 @@ An ACC-style gap controller:
 - the acceleration is turned into throttle/brake with a linear map, calibrated in CARLA by the
   pedal check of `run --control acc`.
 
+**Warning assist** (`run --control assist`, `WarningAssist` in the same file): the (scripted) driver
+drives; while the warning is on, the system cuts the throttle and ramps the deceleration at the jerk
+limit up to −3 m/s² (the first frames are coasting only). The driver can always brake harder, and
+gets the pedals back when the warning clears. In `highway_jam` seed 1 the distracted-driver episode
+at t≈74 s ends at 1.0 m from the car ahead with `warn` and at 2.0 m with `assist`. Unlike `warn`,
+the ego motion then depends on the estimator, so `assist` (like `acc`) needs one run per mode with
+the same seed; warnings are still scored on `warn` recordings (record once, replay every mode).
+
 ## 12. Scenarios — `svs/scenarios.py`
 
 - **stop_and_go**: the lead repeatedly accelerates to ~30 km/h, cruises, brakes to a stop, waits
@@ -284,7 +292,18 @@ An ACC-style gap controller:
   critical situations that a warning *should* catch. This gives both kinds of events to score.
 - **occlusion**: stop-and-go plus camera occlusions (full, or part of the lead hidden) and a car
   overtaking in the next lane.
-- **cut_in**: a car merges between us and the lead → tests re-initialization.
+- **cut_in**: a car merges between us and the lead → tests re-initialization. In CARLA the event
+  waits, from its planned start, for a moving gap of at least 12 m that `cut_in_possible` accepts
+  (skipped after 30 s); the car is spawned in the next lane centred in the gap at the traffic speed,
+  follows the car ahead of the ego and steers into the ego lane by geometry (`LaneKeeper.follow`:
+  on Town06 two neighbouring lanes can have lane ids of opposite sign). The scripted ego driver lets
+  it in as soon as it is ahead (indicator on). The recording stores the real event window.
+- **jam_queue / jam_neighbors / jam_cut_in / phantom_jam**: a column of 6 cars ahead of the ego, each
+  following the one in front with its own IDM, so the stop-and-go waves come from the model.
+- **highway_jam** (CARLA only): a stalled motorway queue: 12 cars ahead, 4 behind, and a queue in
+  every adjacent lane of the same direction, every car following the vehicle in front of it.
+  **highway_cut_in**: the cut-in is a car of the adjacent queue changing lane into the gap in front
+  of the ego (no car is spawned). ~32 cars: a run takes ~4.5× real time.
 - **approach**: parked lead, ego drives from 50 m and stops at 5 m → sensor calibration.
 - **curve_stop** (synthetic only, `svs/synth_curve.py`): the Town06 crash of issue #3 rebuilt
   offline. Straight road, a 25 m-radius right bend, the lead stops just after it, the ego driver
@@ -293,7 +312,10 @@ An ACC-style gap controller:
   at ~13 m with no false warning and never a negative gap (`tests/test_curve_stop.py`).
 
 Ground truth in CARLA follows the **lane centre line from the map** (through curves and junctions,
-where road/lane ids change) and measures the gap **along the lane**. Scripted vehicles steer with
+where road/lane ids change) and measures the gap **along the lane**. At a junction every scripted car
+and the ground truth take the **straightest branch** (`next_in_lane`), and inside the junction a car
+stays on the branch chosen at its entry instead of the overlapping road `get_waypoint` returns
+(Town06: the ego used to turn right while the lead went straight). Scripted vehicles steer with
 **pure pursuit** and slow down before bends (lateral acceleration ≤ 2.5 m/s²); the old steering
 law cut corners onto the sidewalk (`tests/test_lane_keeping.py`: 1.2 m off-centre vs 0.5 m now).
 

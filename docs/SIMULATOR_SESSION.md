@@ -134,6 +134,20 @@ should happen now in the curve (watch the log line every second):
   `lead_lane_offset` (m from the lane centre) and the collision sensor, so this can be checked
   offline instead of by eye.
 
+**Motorway queues** (optional, slow: ~6-7 min per 90 s run with ~32 cars):
+
+```bash
+python -m svs --config-file config/calibration.json run --scenario highway_jam    --seed 1 --no-display
+python -m svs --config-file config/calibration.json run --scenario highway_cut_in --seed 1 --no-display
+python -m svs --config-file config/calibration.json run --scenario highway_jam    --seed 1 --control assist
+```
+
+Look for: `Highway traffic: N more cars` (`Could not spawn ...` near the start of a road is fine),
+`cut_in by svs_queue_... from the adjacent queue` (if it never appears: `No gap for the cut-in`),
+no `collision with`. The log names every actor the ego touches and whether the impact is frontal or
+lateral. With `assist`, `Assist active on N frames` and a larger minimum gap than the `warn` run in
+the distracted-driver episodes.
+
 **Bring home `outputs/recordings/carla/`**: everything below runs offline.
 
 ## 6. Controller (10 min) — GATE

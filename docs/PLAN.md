@@ -15,7 +15,7 @@ Legend: ✅ done and tested offline · 🟡 implemented, needs the simulator to 
 | 0 | Consolidate branches (camera + radar on one branch), CARLA version pin | ✅ |
 | 1 | Simulator access | ⬜ waiting for the session (docs/SIMULATOR_SESSION.md) |
 | 2 | Sensor validation + calibration (`sensors`, `camera`, `calibrate`) | 🟡 tools ready; run in the session |
-| 3 | Scenarios + recorder (`run`: stop_and_go, approach, occlusion, cut_in) | 🟡 smoke-tested on a fake CARLA |
+| 3 | Scenarios + recorder (`run`: stop_and_go, approach, occlusion, cut_in, jam_*, highway_jam, highway_cut_in) | ✅ run in CARLA (Town06, seed 1) |
 | 4 | Fusion: association, CV Kalman filter, track management, 3 modes + raw baselines | ✅ (tuning: 🟡) |
 | 5 | TTC + stable warning (hysteresis, persistence, min duration, confirmed track) | ✅ (thresholds: 🟡) |
 | 6 | Gentle slow-down controller (ACC gap policy, comfort/jerk limits, emergency fallback) | ✅ logic; pedal map 🟡 |
