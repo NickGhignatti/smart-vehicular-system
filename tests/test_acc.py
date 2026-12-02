@@ -90,3 +90,17 @@ def test_pedal_mapping():
     throttle, brake = accel_to_pedals(-2.0, CFG)
     assert throttle == 0.0 and brake == pytest.approx(2.0 * CFG.brake_per_mps2)
     assert accel_to_pedals(100.0, CFG) == (1.0, 0.0)
+
+
+def test_warning_assist_releases_the_throttle_then_brakes_gently():
+    from svs.control.acc import WarningAssist
+    assist = WarningAssist(CFG)
+    assert assist.step(DT, False, 0.4, 0.0) == (0.4, 0.0)               # no warning: the driver drives
+    first = assist.step(DT, True, 0.4, 0.0)
+    assert first == (0.0, 0.0)                                           # throttle cut, coasting first
+    pedals = [assist.step(DT, True, 0.4, 0.0) for _ in range(60)]
+    assert all(t == 0.0 for t, _ in pedals)
+    assert pedals[-1][1] == pytest.approx(CFG.comfort_decel_mps2 * CFG.brake_per_mps2)   # gentle, capped
+    assert all(b2 >= b1 for (_, b1), (_, b2) in zip(pedals, pedals[1:]))                # ramps, never jumps back
+    assert assist.step(DT, True, 0.0, 0.9)[1] == 0.9                     # the driver may brake harder
+    assert assist.step(DT, False, 0.3, 0.0) == (0.3, 0.0) and assist.accel == 0.0

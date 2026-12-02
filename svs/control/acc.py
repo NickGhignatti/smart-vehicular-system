@@ -73,3 +73,27 @@ class GapController:
 
         throttle, brake = accel_to_pedals(target, cfg)
         return ControlCommand(target, throttle, brake, reason)
+
+
+class WarningAssist:
+    """Driver assistance on a forward-collision warning: release the throttle, then brake gently.
+
+    The driver keeps the pedals until the warning is on. Then the throttle is cut and the commanded
+    deceleration ramps down at max_jerk to comfort_decel (the first few frames are coasting only:
+    accel_to_pedals gives no brake above -0.2 m/s^2). The driver can always brake harder; when the
+    warning clears the pedals go back to the driver.
+    """
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.accel = 0.0
+        self.active_frames = 0
+
+    def step(self, dt, warning_active, throttle, brake):
+        if not warning_active:
+            self.accel = 0.0
+            return throttle, brake
+        self.active_frames += 1
+        self.accel = max(self.accel - self.cfg.max_jerk_mps3 * dt, -self.cfg.comfort_decel_mps2)
+        _, assist_brake = accel_to_pedals(self.accel, self.cfg)
+        return 0.0, max(brake, assist_brake)

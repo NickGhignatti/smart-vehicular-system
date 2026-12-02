@@ -26,6 +26,14 @@ start at plan.ego_initial_speed_mps, spaced by plan.initial_gap_m (bumper to bum
     jam_cut_in     jam_queue + a car cutting in between ego and the last column car
     phantom_jam    leader at constant speed, one mid-column car brakes without reason
                    (event "phantom_brake", value = its index): the wave goes backwards to the ego
+
+Highway scenarios (CARLA only): a stalled multi-lane queue, like a motorway jam. HIGHWAY_AHEAD cars
+ahead of the ego and plan.n_behind behind it in its lane, and a queue in every adjacent lane of the
+same direction (plan.adjacent_columns). Every car but the leaders follows the car in front of it
+with its own IDM driver.
+    highway_jam     the queue only
+    highway_cut_in  highway_jam + a car of an adjacent queue that changes lane into the gap in
+                    front of the ego, once the gap is large enough
 """
 
 import dataclasses
@@ -35,8 +43,13 @@ from dataclasses import dataclass, field
 import numpy as np
 
 JAM_SCENARIOS = ("jam_queue", "jam_neighbors", "jam_cut_in", "phantom_jam")
-SCENARIOS = ("approach", "stop_and_go", "occlusion", "cut_in", "curve_stop") + JAM_SCENARIOS
+HIGHWAY_SCENARIOS = ("highway_jam", "highway_cut_in")
+SCENARIOS = ("approach", "stop_and_go", "occlusion", "cut_in", "curve_stop") + JAM_SCENARIOS + HIGHWAY_SCENARIOS
 SYNTH_ONLY = ("curve_stop",)     # need a road shape the CARLA runner cannot pick: synthetic world only
+CARLA_ONLY = HIGHWAY_SCENARIOS   # dense multi-lane traffic: the synthetic world does not render it
+HIGHWAY_AHEAD = 12               # cars ahead of the ego in a highway scenario, leader included
+HIGHWAY_BEHIND = 4
+HIGHWAY_ADJACENT_SLOTS = (-4, 10)  # adjacent queues: car slots (column spacing) behind/ahead of the ego
 JAM_CARS = 6                    # cars ahead of the ego in a jam scenario, leader included
 PHANTOM_CRUISE_MPS = 6.0
 PHANTOM_DECEL_MPS2 = 4.0                # with PHANTOM_BRAKE_S the car comes to a full stop: a milder brake
@@ -71,6 +84,8 @@ class ScenarioPlan:
     events: list = field(default_factory=list)
     n_ahead: int = 1                  # cars ahead of the ego in the same lane (1 = just the lead)
     neighbor_cars: int = 0            # cars driving in the adjacent lane
+    n_behind: int = 0                 # cars behind the ego in its lane (IDM followers)
+    adjacent_columns: bool = False    # a queue in every adjacent lane of the same direction
 
     def events_of(self, kind):
         return [e for e in self.events if e.kind == kind]
@@ -137,7 +152,8 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
         return ScenarioPlan(name, seed, duration_s, dt, np.full(n, 8.0), initial_gap_m=float(rng.uniform(16.0, 22.0)),
                             ego_initial_speed_mps=8.0)
 
-    jam = name in JAM_SCENARIOS
+    highway = name in HIGHWAY_SCENARIOS
+    jam = name in JAM_SCENARIOS or highway
     if name == "phantom_jam":
         profile, gap, v0 = np.full(n, PHANTOM_CRUISE_MPS), 12.0, PHANTOM_CRUISE_MPS   # ~ IDM equilibrium gap
     else:
@@ -145,8 +161,10 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
         low, high = (10.0, 13.0) if name == "jam_cut_in" else (4.0, 7.0) if jam else (10.0, 15.0)   # a cut-in needs room
         gap, v0 = float(rng.uniform(low, high)), 0.0
     plan = ScenarioPlan(name, seed, duration_s, dt, profile, initial_gap_m=gap, ego_initial_speed_mps=v0,
-                        events=_distractions(duration_s, rng), n_ahead=JAM_CARS if jam else 1,
-                        neighbor_cars=3 if name == "jam_neighbors" else 0)
+                        events=_distractions(duration_s, rng),
+                        n_ahead=HIGHWAY_AHEAD if highway else JAM_CARS if jam else 1,
+                        neighbor_cars=3 if name == "jam_neighbors" else 0,
+                        n_behind=HIGHWAY_BEHIND if highway else 0, adjacent_columns=highway)
     if name == "occlusion":
         t = 6.0
         while t < duration_s - 6.0:
@@ -155,7 +173,7 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
             length = rng.uniform(0.8, 2.0)
             plan.events.append(Event(t, t + length, kind, value=float(rng.uniform(0.3, 0.6))))
         plan.events.append(Event(15.0, 25.0, "overtake"))
-    elif name in ("cut_in", "jam_cut_in"):
+    elif name in ("cut_in", "jam_cut_in", "highway_cut_in"):
         t0 = float(rng.uniform(25.0, 40.0))
         plan.events.append(Event(t0, t0 + 3.0, "cut_in"))
     elif name == "phantom_jam":
