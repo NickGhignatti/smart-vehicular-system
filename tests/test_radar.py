@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from svs.perception.radar import (RadarMeasurement, _front_corridor_mask, _to_cartesian,
+from svs.perception.radar import (RadarMeasurement, _front_corridor_mask, _to_cartesian, adjacent_lane_objects,
                                   extract_radar_measurements)
 
 
@@ -19,6 +19,21 @@ def make_points(*rows):
         [(depth, np.radians(az), np.radians(alt), vel) for depth, az, alt, vel in rows],
         dtype=np.float64,
     ).reshape(-1, 4)
+
+
+class AdjacentLaneObjectsTest(unittest.TestCase):
+    def test_one_object_per_neighbouring_lane_and_not_our_lane(self):
+        az = np.degrees(np.arctan2(3.5, 20.0))           # 20 m ahead, 3.5 m to the side
+        pts = make_points(*[(20.3, az + d, 2.0, -5.0) for d in (-0.5, 0.0, 0.5)],     # right neighbour
+                          *[(25.2, -8.0 + d, 2.0, 0.0) for d in (-0.5, 0.0, 0.5)],   # left neighbour
+                          *[(15.0, d, 2.0, -1.0) for d in (-1.0, 0.0, 1.0)])         # lead in our lane
+        objects = sorted(adjacent_lane_objects(pts), key=lambda m: m.lateral_m)
+        self.assertEqual(len(objects), 2)
+        left, right = objects
+        self.assertLess(left.lateral_m, -2.0)
+        self.assertAlmostEqual(right.lateral_m, 3.5, delta=0.3)
+        self.assertAlmostEqual(right.range_rate_mps, -5.0, delta=0.2)
+        self.assertEqual(adjacent_lane_objects(make_points((15.0, 0.0, 2.0, -1.0))), [])
 
 
 class ToCartesianTest(unittest.TestCase):

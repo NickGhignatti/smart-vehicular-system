@@ -93,6 +93,23 @@ def radar_clusters(points, percentile=DEFAULT_PERCENTILE, curvature=0.0, max_clu
     return clusters
 
 
+def adjacent_lane_objects(points, curvature=0.0, percentile=DEFAULT_PERCENTILE, inner_m=2.0, outer_m=5.5) -> list:
+    """Nearest object in each neighbouring lane (left / right of the predicted path), as
+    RadarMeasurements; lateral_m tells the side. The front radar sees them from ~10 m ahead."""
+    if len(points) == 0:
+        return []
+    xyz = _to_cartesian(points)
+    x, y, z = xyz[:, 0], xyz[:, 1], xyz[:, 2]
+    off = y - path_lateral(x, curvature)
+    objects = []
+    for side in (-1.0, 1.0):
+        mask = (x > MIN_RANGE_M) & (z > MIN_HEIGHT_M) & (side * off > inner_m) & (side * off < outer_m)
+        if mask.sum() >= 3:
+            near = _nearest_vehicle_mask(xyz[mask], percentile)
+            objects.append(_measure(xyz[mask][near], points[mask][near], percentile))
+    return objects
+
+
 def _measure(front_xyz, front_points, percentile) -> RadarMeasurement:
     """One RadarMeasurement from the points of one object."""
     # Radial velocity -> longitudinal one.
