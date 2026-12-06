@@ -56,7 +56,6 @@ def _collect(cfg, paths):
                 row.update(gt_gap=truth.gap_m, gt_rate=truth.range_rate_mps, gt_lateral=truth.lateral_m)
                 true_cam_distance = truth.gap_m + rec.meta.camera_bumper_offset_m
                 if r.camera is not None:
-                    # scaled sigma, so the suggested scale is a fixed point when calibration.json is re-applied
                     row.update(cam_gap=r.camera.gap_m, cam_sigma=r.camera_gap.sigma_gap_m, cam_lateral=r.camera.lateral_m)
                     x1, _, x2, y2 = r.camera.box
                     if y2 < cam.height - border:
