@@ -265,11 +265,27 @@ alone):
 
 ## 11. Gentle slow-down — `svs/control/acc.py`
 
-An ACC-style gap controller:
-- desired gap = 4 m + 1.5 s × ego speed;
-- acceleration = 0.25 × (gap − desired gap) + 0.7 × gap rate, never above the cruise speed;
-- limited to −3 m/s² (comfortable), +1.5 m/s², and a **jerk limit** (no sudden changes) — this is
-  what makes it *gentle*;
+A **stop-and-go traffic** controller that (almost) never brakes: comfort and consumption. With a
+confirmed lead (room = gap − 2 m):
+- **wait**: stopped, it holds the brake until room > 2.5 m (the lead has moved off);
+- **creep**: it moves off slowly (≤ 0.5 m/s²) towards 7 km/h;
+- **coast**: as soon as the distance the car rolls with both pedals released reaches the room, as if
+  the lead stopped now, the throttle is released. Rolling in CARLA is a speed decay with a time
+  constant of ~2.4 s (measured on `slow_jam`), so it rolls v × 2.4 s; +0.35 s for the pedal lag.
+  The car then rolls to a stop about 2 m behind the lead. Once released it keeps rolling: it creeps
+  again only when the lead has clearly pulled away (room > rolling distance + 1 m), so there are
+  no throttle pulses;
+- **brake**: only when the deceleration needed to stop in the room (closing speed² / 2 room) exceeds
+  0.5 m/s², e.g. the lead stops abruptly; the brake is held again only once stopped (< 0.1 m/s).
+- limited to −3 m/s², +0.5 m/s², and a **jerk limit** (no sudden changes);
+
+It replaced an ACC gap policy (4 m + 1.5 s × speed, proportional on the gap error): in a 1-2 m
+queue that one lurched on and off (`slow_jam`, seed 1: 104 move-offs for the lead's 8, peaks
+of ±5-8 m/s²; now 7 move-offs, one throttle release each, no braking while moving, stops at
+1.7-2.9 m, decelerations ≤ 0.9 m/s²; the first move-off of a run lurches, likely CARLA's gearbox).
+A 0.2 s pedal-lag margin stops closer (≈2.0-2.2 m) but brakes twice per run; 0.5 s never brakes
+but stops at 2.3-3.2 m. Pulling away when the traffic
+clears up is left for later (the creeping speed caps it).
 - only if TTC < 1.2 s it may brake harder (up to −6 m/s²), as an emergency fallback;
 - the acceleration is turned into throttle/brake with a linear map, calibrated in CARLA by the
   pedal check of `run --control acc`.
@@ -300,10 +316,19 @@ the same seed; warnings are still scored on `warn` recordings (record once, repl
   it in as soon as it is ahead (indicator on). The recording stores the real event window.
 - **jam_queue / jam_neighbors / jam_cut_in / phantom_jam**: a column of 6 cars ahead of the ego, each
   following the one in front with its own IDM, so the stop-and-go waves come from the model.
-- **highway_jam** (CARLA only): a stalled motorway queue: 12 cars ahead, 4 behind, and a queue in
-  every adjacent lane of the same direction, every car following the vehicle in front of it.
+- **highway_jam** (CARLA only): a stalled motorway queue: 2 cars ahead, 1 behind, and 3 cars beside
+  the ego in an adjacent lane of the same direction, every car following the vehicle in front of it.
   **highway_cut_in**: the cut-in is a car of the adjacent queue changing lane into the gap in front
-  of the ego (no car is spawned). ~32 cars: a run takes ~4.5× real time.
+  of the ego (no car is spawned). Kept to 7 cars: with ~32 a run took ~4.5× real time.
+  **slow_jam**: the same 7 cars bumper to bumper (1-2 m). The leader creeps 5-10 m at walking
+  pace (0.4 m/s² up and down, ≤ ~7 km/h), stops, waits 2-4 s, and again; every driver keeps 1-2 m. A stopped car moves off only once the gap
+  has opened ~1 m over its stop distance (`DriverParams.start_gap_m`), and the speed controller scales its
+  throttle feedforward with the target below 2 m/s: without both, the cars lurched on and off at each start.
+  **slow_cut_in**: a car of the adjacent queue squeezes in from alongside the ego. It stops in the front
+  sensors' blind spot (seed 1: 0 camera pixels, ~46° off axis), so no front-only system can see it.
+  **fast_jam / fast_cut_in**: the same queue a bit looser: 3-5 m gaps, moves of 10-20 m up to ~11 km/h.
+  The fast cutter starts with its rear ≥ 3 m ahead of our bumper (`QUEUE_CUT_IN_VISIBLE_M`), so the
+  camera sees it as it crosses the line, and accepts a short gap (1 m, 0.5 s) instead of braking mid-merge.
 - **approach**: parked lead, ego drives from 50 m and stops at 5 m → sensor calibration.
 - **curve_stop** (synthetic only, `svs/synth_curve.py`): the Town06 crash of issue #3 rebuilt
   offline. Straight road, a 25 m-radius right bend, the lead stops just after it, the ego driver

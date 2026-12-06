@@ -134,11 +134,14 @@ should happen now in the curve (watch the log line every second):
   `lead_lane_offset` (m from the lane centre) and the collision sensor, so this can be checked
   offline instead of by eye.
 
-**Motorway queues** (optional, slow: ~6-7 min per 90 s run with ~32 cars):
+**Motorway queues** (7 cars around the ego: 2 ahead, 1 behind, 3 beside):
 
 ```bash
 python -m svs --config-file config/calibration.json run --scenario highway_jam    --seed 1 --no-display
 python -m svs --config-file config/calibration.json run --scenario highway_cut_in --seed 1 --no-display
+python -m svs --config-file config/calibration.json run --scenario slow_jam  --seed 1 --no-display
+python -m svs --config-file config/calibration.json run --scenario fast_jam  --seed 1 --no-display
+python -m svs --config-file config/calibration.json run --scenario fast_cut_in --seed 3 --no-display
 python -m svs --config-file config/calibration.json run --scenario highway_jam    --seed 1 --control assist
 ```
 

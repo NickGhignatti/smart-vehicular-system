@@ -59,7 +59,7 @@ file with `--config-file`.
 - Warning (from `tune`): `warning.ttc_on_s`, `ttc_off_s`, `on_frames`, `min_on_s`. The label
   definition `warning.label_ttc_s` is fixed: it defines what "critical" means.
 - Controller (from the pedal check in `run --control acc`): `control.throttle_per_mps2`,
-  `brake_per_mps2`, `throttle_bias`; behaviour: `time_gap_s`, `standstill_gap_m`, `comfort_decel_mps2`.
+  `brake_per_mps2`, `throttle_bias`; behaviour: `standstill_gap_m`, `start_gap_m`, `brake_from_mps2`, `cruise_speed_mps`.
 - Study definition (keep fixed across modes, state them in the report):
   `radar_perception.point_*_noise`, `frame_dropout`, `ghosts_per_minute`, `ghost_duration_s`,
   `camera_perception.instance_noise_px`, `instance_miss_rate`.
