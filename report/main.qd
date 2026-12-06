@@ -1,0 +1,39 @@
+.docname {Camera-Radar Sensor Fusion for Lead Vehicle Tracking in Stop-and-Go Traffic}
+.docdescription {Smart Vehicular Systems project report}
+.docauthors
+    - Ettore Farinelli
+    - Nicolò Ghignatti
+.doctype {paged}
+.doclang {English}
+.theme {paperwhite} layout:{latex}
+.pageformat size:{A4}
+
+.pagemargin {bottomcenter}
+    .currentpage
+
+.whitespace height:{5cm}
+
+.center
+    #! .docname
+
+    .whitespace height:{1.5cm}
+
+    .foreach {.docauthors}
+        name info:
+        **.name** .br
+
+    .whitespace height:{3cm}
+
+    *Smart Vehicular Systems*: project report .br
+    Academic Year 2025/2026
+
+.pagebreak
+
+.tableofcontents
+
+.includeall
+    - chapters/01-introduction.qd
+    - chapters/02-platform.qd
+    - chapters/03-state-of-the-art.qd
+
+.bibliography {references.bib} style:{ieee} indexheading:{yes}

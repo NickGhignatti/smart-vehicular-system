@@ -21,7 +21,6 @@ class CarlaSession:
         self.load_town = load_town
         self.client = None
         self.world = None
-        self._traffic_manager = None
         self._original_settings = None
         self._actors = []
 
@@ -62,14 +61,6 @@ class CarlaSession:
             settings.fixed_delta_seconds = self.cfg.fixed_delta_seconds
             self.world.apply_settings(settings)
             log.info("Synchronous mode on, dt=%.3fs", self.cfg.fixed_delta_seconds)
-
-    @property
-    def traffic_manager(self):
-        """Created on first use: only needed when some vehicle runs on autopilot."""
-        if self._traffic_manager is None:
-            self._traffic_manager = self.client.get_trafficmanager(self.cfg.tm_port)
-            self._traffic_manager.set_synchronous_mode(self.synchronous)
-        return self._traffic_manager
 
     @property
     def spectator(self):
@@ -113,10 +104,3 @@ class CarlaSession:
             except RuntimeError as err:
                 log.error("Could not restore world settings: %s", err)
             self._original_settings = None
-
-        if self._traffic_manager is not None:
-            try:
-                self._traffic_manager.set_synchronous_mode(False)
-            except RuntimeError:
-                pass
-            self._traffic_manager = None

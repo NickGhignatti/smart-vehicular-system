@@ -1,0 +1,90 @@
+# State of the art {#sec-sota}
+
+## Longitudinal driver assistance
+
+Longitudinal driver assistance systems support the driver in keeping a safe distance from the vehicle ahead .cite {winner2016handbook}.
+**Adaptive Cruise Control** (ACC) extends cruise control with a range sensor: the vehicle follows a set speed when the road is free
+and switches to keeping a time gap from the lead vehicle when one is present .cite {iso15622}.
+Stop-and-go variants extend ACC down to standstill, which is the situation addressed by this project.
+**Forward Collision Warning** (FCW) alerts the driver when a collision with the vehicle ahead is imminent .cite {iso15623},
+and **Automatic Emergency Braking** (AEB) brakes on its own if the driver does not react.
+Field data show that these systems reduce rear-end crashes considerably .cite {cicchino2017}.
+
+## Collision risk indicators
+
+The most common risk indicator is the **time-to-collision** (TTC), introduced by Hayward .cite {hayward1972}:
+the time left before the collision if both vehicles keep their current speed.
+With gap $ g $ and closing speed $ \dot{g} < 0 $ (the gap is shrinking), it is
+
+$ \mathrm{TTC} = -\frac{g}{\dot{g}} $
+
+and it is undefined (infinite) when the gap is constant or growing.
+Since TTC divides by the closing speed, it is very sensitive to noise on this quantity when the relative speed is small,
+which is exactly the case of stop-and-go traffic. A noisy estimate produces a TTC that jumps across the warning threshold and generates false warnings.
+For this reason warning systems combine TTC with filtering and with hysteresis on the thresholds.
+The **time headway**, the gap divided by the ego speed, is used instead to define the desired following distance in ACC.
+
+## Perception sensors
+
+### Camera
+
+Cameras are cheap and provide rich appearance information, which makes them the reference sensor for object classification.
+Modern detectors based on convolutional neural networks, such as the single-stage YOLO family .cite {redmon2016}, detect vehicles in real time.
+A single camera, however, measures distance only indirectly, from the position of the object on the image (assuming a flat road)
+or from its apparent size (assuming a known width). Stein et al. showed that the range error of these methods grows with the square of the distance,
+and that range-rate obtained by differentiating the range is very noisy .cite {stein2003}.
+Cameras also degrade at night, in bad weather and when the target is partially hidden.
+
+### Radar
+
+Automotive radars, usually frequency-modulated continuous-wave sensors at 77 GHz, measure range and, through the Doppler effect, radial velocity directly,
+and they work in darkness, rain and fog .cite {patole2017}.
+Their angular resolution is coarse, so the lateral position of a target is uncertain and the returns of nearby objects can merge.
+Reflections from the road, guardrails and stationary objects produce clutter and ghost targets,
+and radars cannot classify an object reliably on their own: a stationary radar target may be a stopped car or a manhole cover.
+
+### Other sensors
+
+LiDAR provides accurate three-dimensional point clouds and is widely used in autonomous driving research,
+but it is more expensive and less common in series-production driver assistance systems, where camera and radar dominate .cite {yeong2021}.
+It is not used in this project.
+
+## Sensor fusion
+
+Sensor fusion combines the measurements of several sensors to obtain an estimate more accurate and more robust than any single source.
+Fusion architectures are usually classified by the level at which data are combined .cite {yeong2021}:
+
+- **low-level** (early) fusion combines raw data, for example by projecting radar points onto the image;
+- **feature-level** fusion combines features extracted from each sensor, as in deep networks that process camera and radar together;
+- **high-level** (late, or track-level) fusion combines the object lists or tracks produced by each sensor.
+
+Classical tracking systems estimate the state of each object with Bayesian filters.
+The **Kalman filter** .cite {kalman1960} is the optimal estimator for linear systems with Gaussian noise,
+and it is the standard choice for tracking with simple motion models such as constant velocity or constant acceleration .cite {barshalom2001}.
+A tracking system also needs **data association**, to decide which measurement belongs to which track (commonly through statistical gating on the innovation),
+and **track management**, to confirm new tracks, keep tracks alive through short losses of the target and delete them when the target disappears .cite {barshalom2001}.
+Chavez-Garcia and Aycard showed that including the object class from the camera in the fusion process
+reduces false tracks in a camera, radar and LiDAR system .cite {chavezgarcia2016}.
+
+More recently, deep learning methods fuse camera and radar at the feature level for 3D object detection.
+CenterFusion, for example, associates radar points to objects detected in the image and uses them to improve depth and velocity estimates .cite {nabati2021centerfusion}.
+These methods need large annotated datasets and considerable computing power,
+while filter-based fusion remains interpretable, lightweight and easy to validate.
+
+## Simulation for driver assistance
+
+Testing driver assistance functions on real roads is expensive and, for critical situations, dangerous.
+Simulators such as CARLA .cite {dosovitskiy2017carla} provide realistic urban and highway scenes, configurable sensors
+and exact ground truth for every actor, which allow the same scenario to be repeated with different algorithms and measuring their error precisely.
+Their limit is the realism of the sensor models: the CARLA radar and segmentation cameras, for instance, are noise-free,
+so realistic noise has to be added before drawing conclusions on the benefit of fusion.
+
+## Positioning of this work
+
+This project follows the classical, filter-based approach: camera and radar measurements of a single target, the lead vehicle,
+are associated and fused by a constant-velocity Kalman filter with track management.
+The camera confirms that the tracked object is a vehicle in the ego lane, which removes radar ghosts,
+while the radar provides direct range and range-rate measurements and keeps the track through camera occlusions.
+The fused estimate drives a TTC-based warning with hysteresis and a gentle gap-keeping controller.
+The work does not aim at a new fusion method but at showing quantitatively, in controlled and repeatable simulated scenarios,
+how much fusion improves the estimate and the warnings compared with camera-only and radar-only baselines.

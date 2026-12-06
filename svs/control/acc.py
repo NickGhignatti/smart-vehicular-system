@@ -46,10 +46,6 @@ class GapController:
         self.accel = 0.0
         self.coasting = False
 
-    def reset(self):
-        self.accel = 0.0
-        self.coasting = False
-
     def step(self, dt, estimate, ego_speed_mps):
         cfg = self.cfg
         target = cfg.k_speed * (cfg.cruise_speed_mps - ego_speed_mps)

@@ -31,7 +31,6 @@ class CarlaConfig:
     host: str = _env("CARLA_HOST", "localhost")
     port: int = _env("CARLA_PORT", 2000, int)
     timeout: float = _env("CARLA_TIMEOUT", 20.0, float)
-    tm_port: int = _env("CARLA_TM_PORT", 8000, int)
     town: str = _env("CARLA_TOWN", "")
     fixed_delta_seconds: float = _env("FIXED_DELTA_SECONDS", 0.05, float)
 

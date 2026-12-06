@@ -312,9 +312,6 @@ class RawEstimator:
         self.source = source
         self._previous = None   # (gap, seconds since)
 
-    def reset(self):
-        self._previous = None
-
     def step(self, dt, camera=None, radar=None, ego_accel=0.0):
         m = camera if self.source == "camera" else radar
         if m is None:

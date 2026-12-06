@@ -143,7 +143,8 @@ class Recording:
 
     @classmethod
     def load(cls, path):
-        with np.load(path, allow_pickle=False) as z:
+        with np.load(path, allow_pickle=False) as npz:
+            z = dict(npz)   # NpzFile decompresses the whole array on every z[key]
             meta = RecordingMeta(**json.loads(str(z["meta_json"])))
             frames = []
             di, ri = z["det_index"], z["radar_index"]
@@ -152,7 +153,7 @@ class Recording:
             n = len(z["frame"])
 
             def optional(key, default, shape=()):          # absent in format version 1
-                return z[key] if key in z.files else np.full((n, *shape), default)
+                return z[key] if key in z else np.full((n, *shape), default)
 
             yaw_rate, collision = optional("ego_yaw_rate", 0.0), optional("collision", False)
             ego_pose, lead_pose = optional("ego_pose", np.nan, (3,)), optional("lead_pose", np.nan, (3,))
