@@ -34,12 +34,6 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # Linux/m
 cp .env.example .env    # then set CARLA_HOST / CARLA_PORT of the remote simulator
 ```
 
-For notebooks, register the venv as a Jupyter kernel and select it in VS Code:
-
-```bash
-.venv/Scripts/python.exe -m ipykernel install --user --name svs-carla --display-name "Python 3.10 (SVS CARLA)"
-```
-
 ## Usage
 
 Activate the venv (`.venv\Scripts\activate` on Windows, `source .venv/bin/activate` elsewhere), then

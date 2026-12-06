@@ -43,11 +43,6 @@ class ForwardCollisionWarning:
         self._below = 0
         self._on_for_s = 0.0
 
-    def reset(self):
-        self.active = False
-        self._below = 0
-        self._on_for_s = 0.0
-
     def step(self, dt, estimate, ego_speed_mps):
         """estimate: TrackEstimate; returns the WarningState of this frame."""
         cfg = self.cfg

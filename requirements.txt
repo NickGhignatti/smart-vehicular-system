@@ -4,10 +4,8 @@
 carla==0.9.16
 numpy<2
 opencv-python
-pygame==2.6.1
 matplotlib
 python-dotenv
-ipykernel
 
 # Tests
 pytest
