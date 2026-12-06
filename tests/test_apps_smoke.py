@@ -69,6 +69,19 @@ def test_evaluate_and_calibrate_on_fake_recording(cfg):
     assert (cfg.output_dir / "report" / "summary.md").exists()
 
 
+def test_calibrate_camera_sigma_scale_is_stable_when_reapplied(tmp_path):
+    """Applying calibration.json and calibrating again must suggest the same scale, not compound it."""
+    from svs.apps import calibrate
+    from svs.config import with_overrides
+    from svs.synth import generate
+    cfg = load_config()
+    path = generate("approach", 1, cfg, 30.0).save(tmp_path / "approach.npz")
+    first, _ = calibrate.run(cfg, [path], tmp_path / "cal1")
+    scale = {"fusion.camera_sigma_scale": first["fusion.camera_sigma_scale"]}
+    second, _ = calibrate.run(with_overrides(cfg, scale), [path], tmp_path / "cal2")
+    assert second["fusion.camera_sigma_scale"] == pytest.approx(first["fusion.camera_sigma_scale"], abs=0.01)
+
+
 def test_offline_cli_end_to_end(tmp_path):
     """synth -> calibrate -> tune -> evaluate --config-file, through the real entrypoint."""
     from svs.__main__ import main
