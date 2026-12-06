@@ -14,6 +14,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+from svs.evaluation import segments  # noqa: E402
+
 INK = "#0b0b0b"
 INK_2 = "#52514e"
 MUTED = "#898781"
@@ -113,7 +115,6 @@ def plot_run(recording, series_by_mode, path, ttc_on_s=2.5, label_ttc_s=2.5, tit
     # (d) warnings, one strip per mode + ground-truth critical periods
     ax = axes[3]
     rows = modes + [f"truth: TTC < {label_ttc_s:g} s"]
-    dt = t[1] - t[0] if len(t) > 1 else 0.05
     for i, name in enumerate(rows):
         if name in series_by_mode:
             active = series_by_mode[name]["warning"]
@@ -121,11 +122,8 @@ def plot_run(recording, series_by_mode, path, ttc_on_s=2.5, label_ttc_s=2.5, tit
         else:
             active = first["gt_ttc"] < label_ttc_s
             color, hatch = CRITICAL, None
-        for start in np.where(np.diff(np.concatenate([[0], active.astype(int)])) == 1)[0]:
-            end = start
-            while end < len(active) and active[end]:
-                end += 1
-            ax.broken_barh([(t[start], (end - start) * dt)], (i + 0.15, 0.7), facecolors=color,
+        for start, end in segments(active, t):
+            ax.broken_barh([(start, end - start)], (i + 0.15, 0.7), facecolors=color,
                            edgecolor=SURFACE if hatch else color, hatch=hatch, linewidth=0)
     ax.set_yticks([i + 0.5 for i in range(len(rows))])
     ax.set_yticklabels([LABELS.get(r, r) for r in rows], fontsize=7)

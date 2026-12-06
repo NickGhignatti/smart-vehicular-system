@@ -1,27 +1,10 @@
-"""Helpers shared by the CLI apps: ego speed control, HUD drawing, video, mount geometry."""
+"""Helpers shared by the CLI apps: HUD drawing, video, mount geometry."""
 
 import logging
-import math
 
-import carla
 import cv2
-import numpy as np
 
 log = logging.getLogger(__name__)
-
-
-def speed_control(speed_mps, target_kmh):
-    """Tiny P controller (Lab3 cruise logic) to drive at a constant speed; target 0 = hold brake."""
-    if target_kmh <= 0.0:
-        return carla.VehicleControl(throttle=0.0, brake=1.0)
-    error = target_kmh / 3.6 - speed_mps
-    if error > 0:
-        return carla.VehicleControl(throttle=float(np.clip(0.3 + 0.15 * error, 0.0, 0.6)), brake=0.0)
-    return carla.VehicleControl(throttle=0.0, brake=float(np.clip(-0.1 * error, 0.0, 0.3)))
-
-
-def fmt(value, spec):
-    return "--" if value is None or not math.isfinite(value) else format(value, spec)
 
 
 def draw_hud(frame_bgr, lines):

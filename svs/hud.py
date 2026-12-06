@@ -22,7 +22,7 @@ PANEL = (25, 26, 26)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
-def _fmt(value, spec, unit=""):
+def fmt(value, spec, unit=""):
     return "--" if value is None or not math.isfinite(value) else f"{format(value, spec)}{unit}"
 
 
@@ -58,11 +58,11 @@ def draw_warning_hud(img, step, mode, warning_cfg, truth=None):
     closing = est.closing_speed_mps if est.confirmed else None
     lines = [
         (f"{mode}  |  track: {status}", MUTED),
-        (f"gap      {_fmt(est.gap_m if est.confirmed else None, '5.1f', ' m')}"
-         f"  +-{_fmt(est.sigma_gap_m if est.confirmed else None, '.2f')}", WHITE),
-        (f"closing  {_fmt(closing, '+5.1f', ' m/s')}", WHITE),
-        (f"TTC      {_fmt(step.warning.ttc_s, '5.1f', ' s')}", WHITE),
-        (f"headway  {_fmt(step.warning.headway_s, '5.1f', ' s')}", WHITE),
+        (f"gap      {fmt(est.gap_m if est.confirmed else None, '5.1f', ' m')}"
+         f"  +-{fmt(est.sigma_gap_m if est.confirmed else None, '.2f')}", WHITE),
+        (f"closing  {fmt(closing, '+5.1f', ' m/s')}", WHITE),
+        (f"TTC      {fmt(step.warning.ttc_s, '5.1f', ' s')}", WHITE),
+        (f"headway  {fmt(step.warning.headway_s, '5.1f', ' s')}", WHITE),
     ]
     if step.command is not None:
         lines.append((f"ACC {step.command.reason:9s} {step.command.accel_mps2:+.1f} m/s2", WHITE))
@@ -90,6 +90,6 @@ def draw_warning_hud(img, step, mode, warning_cfg, truth=None):
         _text(img, "BRAKE - collision risk", (x0 + 48, 35), 0.65, WHITE, 2)
 
     if truth is not None:
-        _text(img, f"truth gap {truth.gap_m:5.1f} m  TTC {_fmt(truth.ttc_s, '4.1f', ' s')}",
+        _text(img, f"truth gap {truth.gap_m:5.1f} m  TTC {fmt(truth.ttc_s, '4.1f', ' s')}",
               (w - 260, h - 28), 0.4, MUTED)
     return img
