@@ -239,7 +239,7 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                 if control == "acc":
                     cmd = result.command
                     throttle, brake = cmd.throttle, cmd.brake
-                    if cmd.reason in ("follow", "cruise") and ego_v > 1.0:
+                    if cmd.reason in ("cruise", "brake") and ego_v > 1.0:
                         accel_log.append((cmd.accel_mps2, (ego_v - previous_v) / dt))
                 else:
                     gap = driver_view.gap_m if driver_view else None          # what the scripted driver reacts to

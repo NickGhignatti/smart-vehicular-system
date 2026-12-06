@@ -1,8 +1,14 @@
-"""Gentle slow-down: a basic ACC-style longitudinal controller.
+"""Stop-and-go traffic controller: few, gentle pedal changes (comfort, consumption).
 
-    desired gap   d* = standstill_gap + time_gap * v_ego
-    acceleration  a  = k_gap * (gap - d*) + k_rate * gap_rate        (lead tracked)
-                  a  = min(a, k_speed * (v_cruise - v_ego))          (never exceed cruise speed)
+With a confirmed lead (closing = how fast the gap shrinks, room = gap - standstill_gap):
+    wait    stopped and room < start_gap: hold the brake (the lead must move off first)
+    creep   towards cruise_speed while there is room
+    coast   once the rolling distance v_ego * (coast_time + 0.5 s of pedal lag) reaches room
+            (as if the lead stopped now), the throttle is
+            released and the car rolls to a stop about at standstill_gap; if the lead keeps going the
+            room opens again and it creeps on. In the queue the brake is (almost) never used.
+    brake   only if closing^2 / 2 room exceeds brake_from (e.g. the lead stops abruptly)
+Without a lead: creep towards cruise_speed.
 
 limited to [-comfort_decel, max_accel] and by a jerk limit, so the slow-down is gentle.
 Only when TTC drops below emergency_ttc_s may it brake harder (up to emergency_decel),
@@ -22,7 +28,7 @@ class ControlCommand:
     accel_mps2: float
     throttle: float
     brake: float
-    reason: str   # "cruise", "follow", "emergency", "hold"
+    reason: str   # "cruise", "coast", "brake", "emergency", "hold"
 
 
 def accel_to_pedals(accel, cfg):
@@ -38,27 +44,35 @@ class GapController:
     def __init__(self, cfg):
         self.cfg = cfg
         self.accel = 0.0
+        self.coasting = False
 
     def reset(self):
         self.accel = 0.0
-
-    def desired_gap(self, ego_speed_mps):
-        return self.cfg.standstill_gap_m + self.cfg.time_gap_s * ego_speed_mps
+        self.coasting = False
 
     def step(self, dt, estimate, ego_speed_mps):
         cfg = self.cfg
-        cruise = cfg.k_speed * (cfg.cruise_speed_mps - ego_speed_mps)
+        target = cfg.k_speed * (cfg.cruise_speed_mps - ego_speed_mps)
         lower, reason, emergency = -cfg.comfort_decel_mps2, "cruise", False
 
         if estimate is not None and estimate.confirmed:
             rate = estimate.gap_rate_mps or 0.0
-            follow = cfg.k_gap * (estimate.gap_m - self.desired_gap(ego_speed_mps)) + cfg.k_rate * rate
-            target = min(follow, cruise)
-            reason = "follow" if follow < cruise else "cruise"
+            room = estimate.gap_m - cfg.standstill_gap_m
+            if ego_speed_mps < 0.1 and room < cfg.start_gap_m:
+                self.accel, self.coasting = 0.0, False
+                return ControlCommand(0.0, 0.0, 0.6, "hold")
+            needed = max(0.0, -rate) ** 2 / (2.0 * max(room, 0.1))      # decel that ends the closing at room 0
+            # Coast as if the lead stopped now (own speed): released early enough, rolling does the stop.
+            rolls = ego_speed_mps * (cfg.coast_time_s + 0.35)           # rolling distance + 0.35 s of pedal lag
+            # Once released, keep rolling unless the lead has clearly pulled away (no throttle pulses).
+            self.coasting = rolls >= room - (1.0 if self.coasting else 0.0)
+            if needed > cfg.brake_from_mps2:
+                target, reason = -needed, "brake"
+            elif self.coasting:
+                target, reason = -0.1, "coast"     # >= -0.2: accel_to_pedals releases both pedals, the car rolls
             if time_to_collision(estimate.gap_m, -rate) < cfg.emergency_ttc_s:
-                lower, reason, emergency = -cfg.emergency_decel_mps2, "emergency", True
-        else:
-            target = cruise
+                target = lower = -cfg.emergency_decel_mps2
+                reason, emergency = "emergency", True
 
         target = float(np.clip(target, lower, cfg.max_accel_mps2))
         if not emergency:
@@ -66,7 +80,7 @@ class GapController:
             target = float(np.clip(target, self.accel - step, self.accel + step))
         self.accel = target
 
-        if ego_speed_mps < 0.3 and target <= 0.0:
+        if ego_speed_mps < 0.1 and target <= 0.0:      # roll to the stop, then hold (0.3 stopped ~2 m short)
             # Standing still behind the lead: hold the brake, as a driver would.
             self.accel = 0.0
             return ControlCommand(0.0, 0.0, 0.6, "hold")
