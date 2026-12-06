@@ -121,7 +121,8 @@ class Recording:
 
     @classmethod
     def load(cls, path):
-        with np.load(path, allow_pickle=False) as z:
+        with np.load(path, allow_pickle=False) as npz:
+            z = dict(npz)   # NpzFile decompresses the whole array on every z[key]
             meta = RecordingMeta(**json.loads(str(z["meta_json"])))
             frames = []
             di, ri = z["det_index"], z["radar_index"]
