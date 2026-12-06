@@ -22,13 +22,13 @@ import numpy as np
 
 from svs.control.acc import ControlCommand, GapController
 from svs.decision.warning import ForwardCollisionWarning, WarningState
-from svs.fusion.measurements import GapMeasurement, from_camera, from_radar
+from svs.fusion.measurements import GapMeasurement, from_camera, from_radar, vehicle_like
 from svs.fusion.tracker import TrackEstimate, make_estimator
 from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.camera_tracker import CameraMeasurement, FrontCameraTracker
 from svs.perception.detector import ReplayDetector
 from svs.perception.occlusion import apply_camera_events
-from svs.perception.radar import RadarMeasurement, radar_clusters
+from svs.perception.radar import RadarMeasurement, adjacent_lane_objects, radar_clusters
 from svs.perception.radar_noise import RadarDegrader
 
 
@@ -99,7 +99,11 @@ class Pipeline:
         self._previous_speed = frame.ego_speed_mps
         estimate = self.estimator.step(dt, camera=camera_gap, radar=radar_gap, ego_accel=ego_accel)
         warning = self.warning.step(dt, estimate, frame.ego_speed_mps)
-        command = self.controller.step(dt, estimate, frame.ego_speed_mps) if self.controller else None
+        command = None
+        if self.controller:
+            neighbours = [m for m in adjacent_lane_objects(points, curvature=curvature)
+                          if vehicle_like(m, cfg.radar_perception)] if len(points) else []
+            command = self.controller.step(dt, estimate, frame.ego_speed_mps, neighbours)
         return StepResult(frame.timestamp, camera, radar, camera_gap, radar_gap, estimate, warning, command,
                           self.camera_tracker.detections, curvature)
 

@@ -197,10 +197,21 @@ class ControlConfig:
     # Stop-and-go traffic controller (see svs.control.acc): wait, creep, coast to the stop, brake ~never.
     standstill_gap_m: float = 2.0      # where it stops behind the lead
     start_gap_m: float = 2.5           # stopped: move off only once the gap exceeds standstill_gap + this
-    cruise_speed_mps: float = 7 / 3.6  # creeping speed in the queue
+    cruise_speed_mps: float = 7 / 3.6  # creeping speed in the queue (and without a lead)
+    max_speed_mps: float = 50 / 3.6    # the speed cap grows with the room up to this (see acc.speed_cap)
     k_speed: float = 0.5               # 1/s, speed tracking towards cruise_speed
     max_accel_mps2: float = 0.5        # slow, smooth move-off
     coast_time_s: float = 2.4          # pedals released, speed decays as exp(-t / this): rolls v * this metres
+                                       # (CARLA coast-down 10-50 km/h, 2026-12-06: decel = v / 2.35 s)
+    coast_decel_mps2: float = 1.5      # releasing at speed: ease off the throttle, never slow down harder than this
+    release_margin_s: float = 0.3      # speed cap: release this much before rolling would no longer stop in time
+    # Neighbouring lanes (front radar): do not drive past a car there much faster than it goes,
+    # it may pull into our lane. Remembered (dead reckoning) once it leaves the radar beam.
+    neighbour_margin_mps: float = 15 / 3.6   # CARLA highway_*: 5-20 km/h all avoid the cut-in contact,
+                                             # 15 keeps decel <= 1.5 m/s2 (20 does not); StVO 7(2a): <= 20
+    neighbour_ahead_m: float = 10.0      # be down to its speed + margin when it is this far ahead
+    neighbour_behind_m: float = 6.0    # until it is this far behind us (we have passed it)
+    neighbour_memory_s: float = 10.0
                                        # (measured in CARLA, slow_jam: 2.4-2.5 s from 1.4 m/s down to 0.3 m/s)
     brake_from_mps2: float = 0.5       # brake only when the deceleration needed exceeds this
     comfort_decel_mps2: float = 3.0    # "gentle slow-down"
@@ -210,7 +221,8 @@ class ControlConfig:
     # Acceleration -> pedals mapping for CARLA vehicles.
     # TUNE: `python -m svs run --control acc` and compare commanded vs actual acceleration.
     throttle_per_mps2: float = 0.12    # from the run's pedal-mapping check on slow_jam (was 0.25: 2x too strong)
-    throttle_bias: float = 0.15        # throttle needed to hold speed (rolling resistance)
+    throttle_bias: float = 0.15        # throttle needed to hold speed (rolling resistance)...
+    throttle_per_mps: float = 0.025    # ...plus this per m/s (CARLA: 0.16 at 5 km/h, 0.49 at 50 km/h)
     brake_per_mps2: float = 0.12
 
 
