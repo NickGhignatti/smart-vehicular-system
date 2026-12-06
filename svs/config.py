@@ -195,21 +195,22 @@ class WarningConfig:
 
 @dataclass(frozen=True)
 class ControlConfig:
-    # ACC-style gap keeping: desired gap = standstill_gap + time_gap * ego speed.
-    standstill_gap_m: float = 4.0
-    time_gap_s: float = 1.5
-    k_gap: float = 0.25                # 1/s^2
-    k_rate: float = 0.7                # 1/s
-    cruise_speed_mps: float = 30 / 3.6
-    k_speed: float = 0.5               # 1/s, cruise speed tracking when there is no lead
-    max_accel_mps2: float = 1.5
+    # Stop-and-go traffic controller (see svs.control.acc): wait, creep, coast to the stop, brake ~never.
+    standstill_gap_m: float = 2.0      # where it stops behind the lead
+    start_gap_m: float = 2.5           # stopped: move off only once the gap exceeds standstill_gap + this
+    cruise_speed_mps: float = 7 / 3.6  # creeping speed in the queue
+    k_speed: float = 0.5               # 1/s, speed tracking towards cruise_speed
+    max_accel_mps2: float = 0.5        # slow, smooth move-off
+    coast_time_s: float = 2.4          # pedals released, speed decays as exp(-t / this): rolls v * this metres
+                                       # (measured in CARLA, slow_jam: 2.4-2.5 s from 1.4 m/s down to 0.3 m/s)
+    brake_from_mps2: float = 0.5       # brake only when the deceleration needed exceeds this
     comfort_decel_mps2: float = 3.0    # "gentle slow-down"
     emergency_decel_mps2: float = 6.0  # only when TTC < emergency_ttc_s
     emergency_ttc_s: float = 1.2
     max_jerk_mps3: float = 2.5
     # Acceleration -> pedals mapping for CARLA vehicles.
     # TUNE: `python -m svs run --control acc` and compare commanded vs actual acceleration.
-    throttle_per_mps2: float = 0.25
+    throttle_per_mps2: float = 0.12    # from the run's pedal-mapping check on slow_jam (was 0.25: 2x too strong)
     throttle_bias: float = 0.15        # throttle needed to hold speed (rolling resistance)
     brake_per_mps2: float = 0.12
 

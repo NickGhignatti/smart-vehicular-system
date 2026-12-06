@@ -19,7 +19,7 @@ def test_ignores_cars_in_other_lanes():
 
 
 def test_hysteresis_keeps_a_lead_drifting_to_the_lane_edge():
-    edge = car_detection(CAMERA, 20.0, lateral_m=2.0)  # outside 1.8 m, inside 1.8 + 0.5
+    edge = car_detection(CAMERA, 20.0, lateral_m=2.4)  # flank 1.5 m: outside 1.3 m, inside 1.3 + 0.5
     assert selector().update([edge]) is None             # never seen before: rejected
 
     s = selector()
@@ -48,3 +48,11 @@ def test_memory_is_dropped_after_max_misses():
 def test_ignores_tiny_boxes():
     tiny = Detection((300.0, 170.0, 305.0, 175.0), 1.0, "car")
     assert selector(min_box_px=12).update([tiny]) is None
+
+
+def test_a_car_squeezing_in_takes_over_once_its_flank_is_in_our_lane():
+    lead = car_detection(CAMERA, 12.0)
+    squeezing = car_detection(CAMERA, 5.0, lateral_m=2.1)        # flank 1.2 m from our path
+    beside = car_detection(CAMERA, 5.0, lateral_m=3.5)           # just queuing in its own lane
+    assert selector().update([lead, beside]) == lead
+    assert selector().update([lead, squeezing]) == squeezing

@@ -15,7 +15,7 @@ Legend: ✅ done and tested offline · 🟡 implemented, needs the simulator to 
 | 0 | Consolidate branches (camera + radar on one branch), CARLA version pin | ✅ |
 | 1 | Simulator access | ⬜ waiting for the session (docs/SIMULATOR_SESSION.md) |
 | 2 | Sensor validation + calibration (`sensors`, `camera`, `calibrate`) | 🟡 tools ready; run in the session |
-| 3 | Scenarios + recorder (`run`: stop_and_go, approach, occlusion, cut_in) | 🟡 smoke-tested on a fake CARLA |
+| 3 | Scenarios + recorder (`run`: stop_and_go, approach, occlusion, cut_in, jam_*, highway_jam, highway_cut_in) | ✅ run in CARLA (Town06, seed 1) |
 | 4 | Fusion: association, CV Kalman filter, track management, 3 modes + raw baselines | ✅ (tuning: 🟡) |
 | 5 | TTC + stable warning (hysteresis, persistence, min duration, confirmed track) | ✅ (thresholds: 🟡) |
 | 6 | Gentle slow-down controller (ACC gap policy, comfort/jerk limits, emergency fallback) | ✅ logic; pedal map 🟡 |
@@ -59,7 +59,7 @@ file with `--config-file`.
 - Warning (from `tune`): `warning.ttc_on_s`, `ttc_off_s`, `on_frames`, `min_on_s`. The label
   definition `warning.label_ttc_s` is fixed: it defines what "critical" means.
 - Controller (from the pedal check in `run --control acc`): `control.throttle_per_mps2`,
-  `brake_per_mps2`, `throttle_bias`; behaviour: `time_gap_s`, `standstill_gap_m`, `comfort_decel_mps2`.
+  `brake_per_mps2`, `throttle_bias`; behaviour: `standstill_gap_m`, `start_gap_m`, `brake_from_mps2`, `cruise_speed_mps`.
 - Study definition (keep fixed across modes, state them in the report):
   `radar_perception.point_*_noise`, `frame_dropout`, `ghosts_per_minute`, `ghost_duration_s`,
   `camera_perception.instance_noise_px`, `instance_miss_rate`.

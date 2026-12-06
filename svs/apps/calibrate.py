@@ -105,10 +105,12 @@ def run(cfg, paths, out_dir):
                            f"fitted **{h_fit:.3f} m** (overhang {o_fit:.3f} m)")
             checks.append(f"camera height {h_used:.2f} m vs fitted {h_fit:.2f} m: apply camera_perception.mount_height_m "
                           "and re-run")
-    if n_ground:
-        suggest["camera_perception.bottom_to_rear_m"] = round(overhang, 3)
-    if n_width:
-        suggest["camera_perception.car_width_m"] = round(width, 3)
+    # Overhang and width belong to the lead car, which changes: report them, never fit them into the config.
+    if n_ground and abs(overhang - pc.bottom_to_rear_m) > 0.5:
+        checks.append(f"overhang {overhang:.2f} m vs typical {pc.bottom_to_rear_m} m: not a real overhang, "
+                      "look for a wrong camera height / pitch")
+    if n_width and abs(width - pc.car_width_m) > 0.3:
+        checks.append(f"car width {width:.2f} m vs typical {pc.car_width_m} m: look for a wrong camera fov / box edges")
     if math.isfinite(sigma_ratio):
         suggest["fusion.camera_sigma_scale"] = round(fc.camera_sigma_scale * sigma_ratio, 3)
     report += [
@@ -125,7 +127,7 @@ def run(cfg, paths, out_dir):
         "| distance bin [m] | median error [m] | robust sigma [m] | frames |", "|---|---|---|---|",
     ] + [f"| {c:.0f} | {m:+.3f} | {s:.3f} | {n} |" for c, m, s, n in binned(d["gt_gap"], cam_err, EDGES)]
     if abs(bias) > 0.3:
-        checks.append(f"camera bias {bias:+.2f} m > 0.3 m: apply the suggested overhang / width and re-run")
+        checks.append(f"camera bias {bias:+.2f} m > 0.3 m: see the overhang / width lines above")
 
     # --- radar ---
     radar_err = d["radar_gap"] - d["gt_gap"]

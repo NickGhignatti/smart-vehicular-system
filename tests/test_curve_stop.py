@@ -273,7 +273,7 @@ def test_curve_stop_fused_warns_in_time_and_stays_physical(curve_recordings):
 
 def test_calibrate_recovers_a_wrong_camera_height(tmp_path):
     """Recordings measured the camera 0.3 m too high (car not yet resting on the road): the
-    ground-plane distance came out ~20% long. calibrate must suggest the true height and overhang,
+    ground-plane distance came out ~20% long. calibrate must suggest the true height (not the overhang),
     and applying it must remove the bias."""
     from svs.apps import calibrate
     rec = generate("approach", 1, load_config(), 40.0)
@@ -281,7 +281,7 @@ def test_calibrate_recovers_a_wrong_camera_height(tmp_path):
     path = rec.save(tmp_path / "approach.npz")
     suggest, checks = calibrate.run(load_config(), [path], tmp_path / "cal")
     assert suggest["camera_perception.mount_height_m"] == pytest.approx(1.4, abs=0.05)
-    assert suggest["camera_perception.bottom_to_rear_m"] == pytest.approx(0.9, abs=0.15)
+    assert "camera_perception.bottom_to_rear_m" not in suggest   # lead-car property, never fitted
     assert any("camera height" in c for c in checks)
     fixed = with_overrides(load_config(), {k: v for k, v in suggest.items() if k.startswith("camera_perception")})
     s = series(rec, replay(rec, fixed, "camera"))

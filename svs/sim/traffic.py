@@ -47,11 +47,21 @@ def lane_with_id(waypoint, lane_id, max_steps=4):
 
 def next_in_lane(waypoint, distance_m, lane_id):
     """The waypoint distance_m ahead, choosing at junctions the branch whose lane id is closest
-    to lane_id (the rule LaneKeeper steers by, so routes and driving agree). None at a dead end."""
+    to lane_id and, among those, the straightest one (the rule LaneKeeper steers by, so routes and
+    driving agree, and ego, lead and other cars all take the same branch). None at a dead end."""
     ahead = waypoint.next(distance_m)
     if not ahead:
         return None
-    return min(ahead, key=lambda w: abs(w.lane_id - lane_id))
+    if len(ahead) == 1:
+        return ahead[0]
+    yaw = waypoint.transform.rotation.yaw
+
+    def turn(w):
+        # Branches share their first metres (same lane id and heading on Town06): compare where they end.
+        end = (w.next_until_lane_end(5.0) or [w])[-1]
+        return abs((end.transform.rotation.yaw - yaw + 180.0) % 360.0 - 180.0)
+
+    return min(ahead, key=lambda w: (abs(w.lane_id - lane_id), turn(w)))
 
 
 def lane_route(waypoint, horizon_m=80.0, step_m=2.0, lane_id=None):
@@ -94,6 +104,8 @@ class LaneKeeper:
         self.min_lookahead_m = min_lookahead_m
         self.max_lookahead_m = max_lookahead_m
         self.max_steer = max_steer
+        self._entry = None          # last lane waypoint outside a junction
+        self.follow = None          # another LaneKeeper whose lane this vehicle moves into (cut-in)
         extent = getattr(getattr(vehicle, "bounding_box", None), "extent", None)
         half_length = extent.x if extent is not None else 2.3
         self.wheelbase_m = 1.2 * half_length                 # ~2.9 m for a 4.8 m long car
@@ -102,8 +114,44 @@ class LaneKeeper:
 
     def lane_waypoint(self):
         """Waypoint of the vehicle's position in the lane it keeps (its current lane if that one is gone)."""
-        wp = driving_waypoint(self.map, self.vehicle.get_location())
-        return None if wp is None else (lane_with_id(wp, self.lane_id) or wp)
+        location = self.vehicle.get_location()
+        if getattr(self, "follow", None) is not None:
+            return self._followed_lane_waypoint(location)
+        wp = driving_waypoint(self.map, location)
+        if wp is None:
+            return None
+        wp = lane_with_id(wp, self.lane_id) or wp
+        if not getattr(wp, "is_junction", False) or self._entry is None:
+            self._entry = wp
+            return wp
+        # Junction roads overlap and get_waypoint may return a turning one (Town06, issue #3):
+        # stay on the branch next_in_lane picks from where the vehicle entered the junction.
+        best, best_d, cur, inside = wp, math.inf, self._entry, False
+        for _ in range(100):                            # 1 m steps, junctions are shorter than 100 m
+            cur = next_in_lane(cur, 1.0, self.lane_id)
+            if cur is None:
+                break
+            d = cur.transform.location.distance(location)
+            if d < best_d:
+                best, best_d = cur, d
+            if inside and not cur.is_junction:          # past the junction exit
+                break
+            inside = inside or cur.is_junction
+        return best
+
+    def _followed_lane_waypoint(self, location):
+        """The followed vehicle's lane at our position along it. By geometry, not lane id: next to
+        each other, two lanes of the same direction can have ids of opposite sign (Town06)."""
+        base = self.follow.lane_waypoint()
+        if base is None:
+            return None
+        origin, forward = base.transform.location, base.transform.get_forward_vector()
+        ahead = (location.x - origin.x) * forward.x + (location.y - origin.y) * forward.y
+        if ahead > 0.5:
+            return next_in_lane(base, ahead, self.follow.lane_id) or base
+        if ahead < -0.5:
+            return (base.previous(-ahead) or [base])[0]
+        return base
 
     def steer(self):
         tf = self.vehicle.get_transform()
