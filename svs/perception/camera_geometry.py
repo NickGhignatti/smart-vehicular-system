@@ -48,10 +48,6 @@ class PinholeCamera:
     def pitch(self):
         return math.radians(self.pitch_deg)
 
-    @property
-    def K(self):
-        return np.array([[self.f, 0.0, self.cx], [0.0, self.f, self.cy], [0.0, 0.0, 1.0]])
-
     def project(self, points):
         """(N, 3) points [x fwd, y right, z up] relative to the camera -> (N, 2) pixels [u, v].
 

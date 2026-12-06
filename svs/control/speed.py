@@ -16,9 +16,6 @@ class SpeedController:
         self.max_throttle = max_throttle
         self.integral = 0.0
 
-    def reset(self):
-        self.integral = 0.0
-
     def step(self, dt, speed_mps, target_mps):
         """Return (throttle, brake) in [0, 1] to reach target_mps."""
         if target_mps <= 0.05 and speed_mps < 0.3:

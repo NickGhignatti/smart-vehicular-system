@@ -39,9 +39,6 @@ class GapController:
         self.cfg = cfg
         self.accel = 0.0
 
-    def reset(self):
-        self.accel = 0.0
-
     def desired_gap(self, ego_speed_mps):
         return self.cfg.standstill_gap_m + self.cfg.time_gap_s * ego_speed_mps
 

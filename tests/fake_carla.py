@@ -304,6 +304,3 @@ class FakeClient:
 
     def get_available_maps(self):
         return ["/Game/Carla/Maps/FakeTown"]
-
-    def get_trafficmanager(self, port=8000):
-        return NS(set_synchronous_mode=lambda enabled: None)
