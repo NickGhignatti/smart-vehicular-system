@@ -9,11 +9,12 @@ import numpy as np
 
 
 class SpeedController:
-    def __init__(self, kp=0.35, ki=0.08, throttle_ff=0.25, brake_gain=0.25, max_throttle=0.85):
+    def __init__(self, kp=0.35, ki=0.08, throttle_ff=0.25, brake_gain=0.25, max_throttle=0.85, ff_full_speed=2.0):
         self.kp, self.ki = kp, ki
         self.throttle_ff = throttle_ff
         self.brake_gain = brake_gain
         self.max_throttle = max_throttle
+        self.ff_full_speed = ff_full_speed      # m/s: below it the feedforward scales with the target
         self.integral = 0.0
 
     def reset(self):
@@ -28,7 +29,8 @@ class SpeedController:
         self.integral = float(np.clip(self.integral + error * dt, -2.0, 2.0))
         u = self.kp * error + self.ki * self.integral
         if u >= -0.05:
-            ff = self.throttle_ff if target_mps > 0.05 else 0.0
+            # A full feedforward on a 0.1 m/s target lurches the car forward, then the PI brakes: stutter at crawl speed.
+            ff = self.throttle_ff * min(1.0, target_mps / self.ff_full_speed) if target_mps > 0.05 else 0.0
             return float(np.clip(ff + u, 0.0, self.max_throttle)), 0.0
         return 0.0, float(np.clip(-u * self.brake_gain / 0.35, 0.0, 1.0))
 

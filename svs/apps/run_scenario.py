@@ -36,7 +36,7 @@ from svs.data.recording import FrameData, Recording, RecordingMeta
 from svs.hud import draw_warning_hud
 from svs.perception.detector import InstanceSegmentationDetector, YoloDetector
 from svs.pipeline import Pipeline
-from svs.scenarios import (HIGHWAY_ADJACENT_SLOTS, NEIGHBOR_OFFSETS_M, NEIGHBOR_SPEED_FACTOR, DriverModel, approach_accel,
+from svs.scenarios import (HIGHWAY_ADJACENT_SLOTS, NEIGHBOR_OFFSETS_M, QUEUE_SCENARIOS, SLOW_SCENARIOS, NEIGHBOR_SPEED_FACTOR, DriverModel, DriverParams, approach_accel,
                            follower_driver,
                             make_scenario)
 from svs.sim.ground_truth import lead_truth, nearest_lead_truth, speed_mps
@@ -54,6 +54,12 @@ CUT_IN_MIN_GAP_M = 12.0      # bumper gap ego -> car ahead the cutter needs (car
 CUT_IN_MIN_EGO_SPEED = 2.0   # m/s: cut in while the traffic moves, not into a standing queue
 CUT_IN_LANE_ENTRY_S = 3.5    # time the cutter takes to be in our lane (~3-4 s on Town06; checked by cut_in_possible)
 CUT_IN_MAX_WAIT_S = 30.0     # after the planned start, give up if no gap opens
+# Slow scenarios: the queue creeps at ~1.5 m/s and the ego's gap peaks at ~6 m: a car squeezes in with
+# ~0.5 m free on each side (_pick_cutter checks it with the real car length and speeds).
+SLOW_CUT_IN_MIN_GAP_M, SLOW_CUT_IN_MIN_EGO_SPEED, SLOW_CUT_IN_CLEARANCE_M = 5.5, 0.5, 0.5
+# fast_cut_in: the cutter's rear starts this far ahead of our bumper, so the 60 deg camera sees its corner
+# as soon as it crosses the lane line (closer, it is beside the ego: front-sensor blind spot).
+QUEUE_CUT_IN_VISIBLE_M = 3.0
 TRUTH_HORIZON_M = 100.0     # how far ahead along the lane the ground truth looks for the lead
 
 
@@ -153,7 +159,10 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
             writer = open_video_writer(out.with_suffix(".mp4"), 1.0 / dt, cfg.camera.width, cfg.camera.height)
 
         others = {}            # role -> ScriptedVehicle
-        cut_in_driver = DriverModel(dataclasses.replace(plan, events=[]))
+        # In a queue the car cutting in accepts a short gap (else it brakes in mid-merge, beside the ego).
+        cut_in_driver = DriverModel(dataclasses.replace(plan, events=[]),
+                                    DriverParams(time_gap=0.5, min_gap=1.0, max_accel=1.0, comfort_decel=1.5)
+                                    if plan.name in QUEUE_SCENARIOS else None)
         safety_brakes = 0
         accel_log = []          # (commanded, actual) in --control acc, to check the pedal mapping
         previous_v = speed_mps(ego)
@@ -391,11 +400,12 @@ def _spawn_neighbors(world, carla_map, plan, start_wp, sim, vehicles, rng):
     return cars
 
 
-def _cut_in_gap(t, event, truth, ego_v):
+def _cut_in_gap(t, event, truth, ego_v, slow=False):
     """Gap to cut into now (m), or None: from the planned start on, wait for a moving gap the car fits in."""
-    if t < event.t_start or truth is None or ego_v < CUT_IN_MIN_EGO_SPEED or truth.gap_m < CUT_IN_MIN_GAP_M:
+    min_gap, min_v = (SLOW_CUT_IN_MIN_GAP_M, SLOW_CUT_IN_MIN_EGO_SPEED) if slow else (CUT_IN_MIN_GAP_M, CUT_IN_MIN_EGO_SPEED)
+    if t < event.t_start or truth is None or ego_v < min_v or truth.gap_m < min_gap:
         return None
-    if not cut_in_possible(truth.gap_m, _cut_in_speed(truth, ego_v), ego_v, CUT_IN_LANE_ENTRY_S):
+    if not slow and not cut_in_possible(truth.gap_m, _cut_in_speed(truth, ego_v), ego_v, CUT_IN_LANE_ENTRY_S):
         return None
     return truth.gap_m
 
@@ -412,18 +422,32 @@ def _record_cut_in(meta, event, t):
                        for s, e, k, v in meta.events]
 
 
-def _pick_cutter(ego, traffic, gap, clearance_m=1.5):
+def _pick_cutter(ego, traffic, gap, clearance_m=1.5, squeeze=False, alongside=True, lead_v=None):
     """The adjacent-queue car that fits in the ego gap (clearance_m free in front and behind),
-    nearest to the middle of it; None if no car is there."""
-    best, best_err = None, math.inf
+    nearest to the middle of it; None if no car is there. squeeze (slow/fast queues): judged where it
+    will be once in our lane; alongside (slow only): it may start half alongside the ego, in the
+    front sensors' blind spot. Without it, its rear must already be ahead of our bumper."""
+    best, best_err, ego_v = None, math.inf, speed_mps(ego)
     for car, _ in traffic:
         rel = lead_truth(ego, car.actor)
         length = 2.0 * car.actor.bounding_box.extent.x
         if not 2.0 < abs(rel.lateral_m) < 5.0:              # the lane right next to the ego
             continue
-        if rel.gap_m < clearance_m or rel.gap_m + length > gap - clearance_m:
+        ahead = rel.gap_m + (speed_mps(car.actor) - ego_v) * CUT_IN_LANE_ENTRY_S   # once in our lane
+        if squeeze:
+            # Visible (not alongside): it must fit now, not only once we have rolled past it.
+            # Visible start: its front must clear the lead by the time it is in our lane (the lead moves on).
+            # Only ~1 s of it: in stop-and-go the lead does not keep its speed for the whole merge.
+            room = gap if alongside or lead_v is None else gap + max(0.0, lead_v - speed_mps(car.actor)) * 1.0
+            front = ahead if alongside else rel.gap_m
+            rear_min = -0.5 * length if alongside else QUEUE_CUT_IN_VISIBLE_M
+            if rel.gap_m < rear_min or ahead < clearance_m or front + length > room - clearance_m:
+                continue
+        elif rel.gap_m < clearance_m or rel.gap_m + length > gap - clearance_m:
             continue
-        err = abs(rel.gap_m + 0.5 * length - 0.5 * gap)
+        if ahead < clearance_m:
+            continue                                        # too slow: the ego would reach it while it changes lane
+        err = abs((ahead if squeeze else rel.gap_m) + 0.5 * length - 0.5 * gap)
         if err < best_err:
             best, best_err = car, err
     return best
@@ -442,7 +466,7 @@ def _same_direction_lanes(waypoint):
 
 
 def _spawn_highway_traffic(world, carla_map, plan, start_wp, sim, vehicles, rng, spacing):
-    """Highway scenarios: plan.n_behind IDM cars behind the ego, and a queue in each adjacent lane.
+    """Highway scenarios: plan.n_behind IDM cars behind the ego, and a queue in one adjacent lane.
 
     Returns [(ScriptedVehicle, DriverModel or None)]; None marks the front car of an adjacent queue,
     which follows the stop-and-go profile. Cars that cannot be spawned are skipped with a warning.
@@ -465,7 +489,7 @@ def _spawn_highway_traffic(world, carla_map, plan, start_wp, sim, vehicles, rng,
             traffic.append((car, follower_driver(plan, 100 + k)))
     if plan.adjacent_columns:
         first, last = HIGHWAY_ADJACENT_SLOTS
-        for lane in _same_direction_lanes(start_wp):
+        for lane in _same_direction_lanes(start_wp)[:1]:      # one side only: 3 cars beside the ego
             queue = [spawn(f"svs_queue_{lane.lane_id}_{slot}", (slot + 0.5) * spacing, lane)
                      for slot in range(last, first - 1, -1)]                       # front to back
             queue = [car for car in queue if car is not None]
@@ -485,14 +509,19 @@ def _update_events(world, carla_map, plan, t, ego, lead, vehicles, others, sim, 
         if event.kind == "overtake" and not event.active(t):
             continue
         if event.kind == "cut_in":
-            gap = _cut_in_gap(t, event, truth, ego_v)
+            queue = plan.name in QUEUE_SCENARIOS       # slow/fast queues: crawling gaps, smaller limits
+            gap = _cut_in_gap(t, event, truth, ego_v, queue)
             if gap is None:
-                if t > event.t_start + CUT_IN_MAX_WAIT_S:
-                    log.warning("No gap for the cut-in within %.0f s of t=%.1f s; skipped", CUT_IN_MAX_WAIT_S, event.t_start)
+                if t > event.t_start + CUT_IN_MAX_WAIT_S * (1.5 if queue else 1.0):    # queues: gaps fit rarely
+                    log.warning("No gap for the cut-in within %.0f s of t=%.1f s; skipped",
+                                CUT_IN_MAX_WAIT_S * (1.5 if queue else 1.0), event.t_start)
                     others[event.kind] = None
                 continue
             if plan.adjacent_columns:          # highway: a car of the adjacent queue changes lane, none is spawned
-                car = _pick_cutter(ego, traffic or [], gap)
+                # Only slow_cut_in squeezes in from alongside (front-sensor blind spot); fast starts visible.
+                slow = plan.name in SLOW_SCENARIOS        # fast: 1 m before the lead, QUEUE_CUT_IN_VISIBLE_M behind
+                car = _pick_cutter(ego, traffic or [], gap, SLOW_CUT_IN_CLEARANCE_M if slow else 1.0,
+                                   squeeze=queue, alongside=slow, lead_v=truth.lead_speed_mps)
                 if car is None:
                     continue
                 traffic[:] = [(c, d) for c, d in traffic if c is not car]

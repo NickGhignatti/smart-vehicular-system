@@ -104,6 +104,8 @@ def test_cut_in_waits_for_a_moving_gap():
     assert run_scenario._cut_in_gap(t, event, gap(14.0), 0.5) is None                     # standing queue
     assert run_scenario._cut_in_gap(t, event, gap(6.0), 5.0) is None                      # no room
     assert run_scenario._cut_in_gap(t, event, None, 5.0) is None                          # nothing ahead
+    assert run_scenario._cut_in_gap(t, event, gap(5.8), 1.5, slow=True) == 5.8            # slow queue: squeezes in
+    assert run_scenario._cut_in_gap(t, event, gap(5.0), 1.5, slow=True) is None           # a car does not fit
 
 
 
@@ -113,7 +115,7 @@ def test_highway_jam_fills_the_lanes_without_collisions(cfg, frames):
     first = frames[1]
     ego_lane = [c for c in first if abs(c[1]) < 1.0]
     assert len(ego_lane) == 1 + HIGHWAY_AHEAD + HIGHWAY_BEHIND
-    assert sum(abs(c[1] - 3.5) < 1.0 for c in first) >= 10                 # a queue in the adjacent lane
+    assert sum(abs(c[1] - 3.5) < 1.0 for c in first) == 3                  # a short queue in the adjacent lane
     assert min(min(lane_gaps(f)) for f in frames) > 0.3
     assert min(min(lane_gaps(f, 3.5)) for f in frames) > 0.3
 

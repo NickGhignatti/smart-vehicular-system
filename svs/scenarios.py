@@ -28,12 +28,24 @@ start at plan.ego_initial_speed_mps, spaced by plan.initial_gap_m (bumper to bum
                    (event "phantom_brake", value = its index): the wave goes backwards to the ego
 
 Highway scenarios (CARLA only): a stalled multi-lane queue, like a motorway jam. HIGHWAY_AHEAD cars
-ahead of the ego and plan.n_behind behind it in its lane, and a queue in every adjacent lane of the
-same direction (plan.adjacent_columns). Every car but the leaders follows the car in front of it
+ahead of the ego and plan.n_behind behind it in its lane, and a short queue beside it in one adjacent
+lane of the same direction (plan.adjacent_columns). Every car but the leaders follows the car in front of it
 with its own IDM driver.
     highway_jam     the queue only
     highway_cut_in  highway_jam + a car of an adjacent queue that changes lane into the gap in
                     front of the ego, once the gap is large enough
+
+Slow scenarios (CARLA only, SLOW_SCENARIOS): highway_jam bumper to bumper (1-2 m); the leader creeps
+5-10 m at walking pace and stops slowly, over and over (CRAWL_*); every driver keeps 1-2 m.
+    slow_jam        the queue only
+    slow_cut_in     slow_jam + a car of the (slower) adjacent queue squeezing in front of the ego as
+                    soon as the gap fits it, hoping our lane is the faster one
+
+Fast scenarios (CARLA only, FAST_SCENARIOS): the same queue a bit looser (FAST_*): 3-5 m gaps, moves of
+10-20 m up to ~11 km/h.
+    fast_jam        the queue only
+    fast_cut_in     fast_jam + a car of the adjacent queue changing lane into the gap in front of the
+                    ego (it starts with its rear ahead of our bumper, so the front sensors see it)
 """
 
 import dataclasses
@@ -43,13 +55,24 @@ from dataclasses import dataclass, field
 import numpy as np
 
 JAM_SCENARIOS = ("jam_queue", "jam_neighbors", "jam_cut_in", "phantom_jam")
-HIGHWAY_SCENARIOS = ("highway_jam", "highway_cut_in")
+SLOW_SCENARIOS = ("slow_jam", "slow_cut_in")
+FAST_SCENARIOS = ("fast_jam", "fast_cut_in")
+QUEUE_SCENARIOS = SLOW_SCENARIOS + FAST_SCENARIOS     # leader crawls in bursts (_crawl_profile)
+HIGHWAY_SCENARIOS = ("highway_jam", "highway_cut_in") + QUEUE_SCENARIOS
 SCENARIOS = ("approach", "stop_and_go", "occlusion", "cut_in", "curve_stop") + JAM_SCENARIOS + HIGHWAY_SCENARIOS
 SYNTH_ONLY = ("curve_stop",)     # need a road shape the CARLA runner cannot pick: synthetic world only
 CARLA_ONLY = HIGHWAY_SCENARIOS   # dense multi-lane traffic: the synthetic world does not render it
-HIGHWAY_AHEAD = 12               # cars ahead of the ego in a highway scenario, leader included
-HIGHWAY_BEHIND = 4
-HIGHWAY_ADJACENT_SLOTS = (-4, 10)  # adjacent queues: car slots (column spacing) behind/ahead of the ego
+# Kept small on purpose: with ~32 cars a 90 s run took ~400 s; 7 cars still give a stop-and-go queue.
+HIGHWAY_AHEAD = 2                # cars ahead of the ego in a highway scenario, leader included
+HIGHWAY_BEHIND = 1
+HIGHWAY_ADJACENT_SLOTS = (-1, 1)  # adjacent queue: car slots (column spacing) behind/ahead of the ego
+CRAWL_GAP_M = (1.0, 2.0)         # slow_jam: bumper gaps at a stop
+CRAWL_MOVE_M = (5.0, 10.0)       # distance of each creep of the leader
+CRAWL_ACCEL_MPS2 = 0.4           # leader accel = decel: 10 m peak at 2 m/s (~7 km/h)
+CRAWL_WAIT_S = (2.0, 4.0)
+FAST_GAP_M = (3.0, 5.0)          # fast_jam: the same queue a bit looser
+FAST_MOVE_M = (10.0, 20.0)
+FAST_ACCEL_MPS2 = 0.5            # 20 m peak at ~3.2 m/s (~11 km/h)
 JAM_CARS = 6                    # cars ahead of the ego in a jam scenario, leader included
 PHANTOM_CRUISE_MPS = 6.0
 PHANTOM_DECEL_MPS2 = 4.0                # with PHANTOM_BRAKE_S the car comes to a full stop: a milder brake
@@ -129,6 +152,19 @@ def _stop_and_go_profile(n, dt, rng, v_high=8.3):
     return speed
 
 
+def _crawl_profile(n, dt, rng, accel=CRAWL_ACCEL_MPS2, move_m=CRAWL_MOVE_M):
+    """Leader of slow/fast_jam: wait, then a triangular speed bump covering move_m, repeated."""
+    speed, i = np.zeros(n), 0
+    while i < n:
+        i += int(rng.uniform(*CRAWL_WAIT_S) / dt)                 # standing still
+        peak = math.sqrt(accel * rng.uniform(*move_m))      # up and down at accel covers peak^2 / accel
+        ramp = np.arange(0.0, peak, accel * dt)
+        bump = np.concatenate([ramp, ramp[::-1]])[: max(0, n - i)]
+        speed[i:i + len(bump)] = bump
+        i += len(bump)
+    return speed
+
+
 def _distractions(duration, rng, first=8.0, every=(14.0, 22.0), length=(2.0, 3.5)):
     events, t = [], first + rng.uniform(0.0, 4.0)
     while t < duration - 5.0:
@@ -156,6 +192,11 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
     jam = name in JAM_SCENARIOS or highway
     if name == "phantom_jam":
         profile, gap, v0 = np.full(n, PHANTOM_CRUISE_MPS), 12.0, PHANTOM_CRUISE_MPS   # ~ IDM equilibrium gap
+    elif name in SLOW_SCENARIOS:
+        profile, gap, v0 = _crawl_profile(n, dt, rng), float(rng.uniform(*CRAWL_GAP_M)), 0.0
+    elif name in FAST_SCENARIOS:
+        profile = _crawl_profile(n, dt, rng, FAST_ACCEL_MPS2, FAST_MOVE_M)
+        gap, v0 = float(rng.uniform(*FAST_GAP_M)), 0.0
     else:
         profile = _stop_and_go_profile(n, dt, rng)
         low, high = (10.0, 13.0) if name == "jam_cut_in" else (4.0, 7.0) if jam else (10.0, 15.0)   # a cut-in needs room
@@ -173,7 +214,7 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
             length = rng.uniform(0.8, 2.0)
             plan.events.append(Event(t, t + length, kind, value=float(rng.uniform(0.3, 0.6))))
         plan.events.append(Event(15.0, 25.0, "overtake"))
-    elif name in ("cut_in", "jam_cut_in", "highway_cut_in"):
+    elif name in ("cut_in", "jam_cut_in", "highway_cut_in", "slow_cut_in", "fast_cut_in"):
         t0 = float(rng.uniform(25.0, 40.0))
         plan.events.append(Event(t0, t0 + 3.0, "cut_in"))
     elif name == "phantom_jam":
@@ -197,6 +238,14 @@ class DriverParams:
     reaction_s: float = 0.4
     # A distracted driver still notices when the lead is about to be hit (late reaction).
     wake_up_ttc_s: float = 1.2
+    # Standing in a queue, wait until the gap ahead has opened this much over min_gap before moving off.
+    # Without it, at 1-2 m gaps the IDM accel hovers around 0 and the car lurches on and off (slow_jam).
+    start_gap_m: float = 0.0
+
+
+# slow_jam ego: bumper to bumper, gentle pedals (followers get similar seeded values).
+CRAWL_DRIVER = DriverParams(time_gap=1.0, min_gap=1.5, max_accel=0.6, comfort_decel=1.0, start_gap_m=1.0)
+FAST_DRIVER = DriverParams(time_gap=1.2, min_gap=4.0, max_accel=0.8, comfort_decel=1.2, start_gap_m=1.5)
 
 
 class DriverModel:
@@ -204,7 +253,8 @@ class DriverModel:
 
     def __init__(self, plan, params=None, car_index=None):
         self.plan = plan
-        self.p = params or DriverParams()
+        self.p = params or (CRAWL_DRIVER if plan.name in SLOW_SCENARIOS
+                            else FAST_DRIVER if plan.name in FAST_SCENARIOS else DriverParams())
         self.car_index = car_index      # position in the jam column; None for the ego and loose cars
         self._delay = max(1, int(round(self.p.reaction_s / plan.dt)))
         self._seen = []
@@ -222,6 +272,8 @@ class DriverModel:
         free = p.max_accel * (1.0 - (ego_speed / p.desired_speed) ** 4)
         if gap is None:
             return free
+        if ego_speed < 0.1 and gap - p.min_gap < p.start_gap_m:
+            return -p.comfort_decel             # stopped: keep the foot on the brake until there is room
         if self.plan.event_active("distraction", t):
             closing = ego_speed - lead_speed
             if closing <= 0.1 or gap / closing > p.wake_up_ttc_s:
@@ -237,6 +289,14 @@ class DriverModel:
 def follower_params(plan, i):
     """IDM parameters of jam car i (1 = right behind the leader): seeded, a bit different per car."""
     r = np.random.default_rng([plan.seed, i])
+    if plan.name in SLOW_SCENARIOS:
+        return DriverParams(time_gap=float(r.uniform(0.8, 1.2)), min_gap=float(r.uniform(*CRAWL_GAP_M)),
+                            max_accel=0.6, comfort_decel=1.0, reaction_s=float(r.uniform(0.3, 0.7)),
+                            start_gap_m=float(r.uniform(0.8, 1.5)))
+    if plan.name in FAST_SCENARIOS:
+        return DriverParams(time_gap=float(r.uniform(1.0, 1.4)), min_gap=float(r.uniform(*FAST_GAP_M)),
+                            max_accel=0.8, comfort_decel=1.2, reaction_s=float(r.uniform(0.3, 0.7)),
+                            start_gap_m=float(r.uniform(1.0, 2.0)))
     return DriverParams(time_gap=float(r.uniform(1.0, 1.6)), min_gap=float(r.uniform(2.0, 3.0)),
                         reaction_s=float(r.uniform(0.3, 0.7)))
 
