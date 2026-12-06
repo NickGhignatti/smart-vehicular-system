@@ -262,6 +262,8 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                 if truth is not None and truth.gap_m < SAFETY_GAP_M and ego_v > 0.1:
                     throttle, brake = 0.0, 1.0
                     safety_brakes += 1
+                if contacts:    # post-collision brake (as on real cars): after any contact, brake and stay stopped
+                    throttle, brake = 0.0, 1.0
                 ego.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=ego_lane.steer()))
                 follow_spectator(sim.spectator, ego.get_transform())
 
