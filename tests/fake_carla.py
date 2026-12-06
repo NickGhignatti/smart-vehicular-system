@@ -1,9 +1,9 @@
 """A tiny fake CARLA server for smoke tests of the simulator apps (no Unreal needed).
 
 World: a straight road along +x with two same-direction lanes (lane -1 at y=0, lane -2 at
-y=+3.5). Vehicles are point masses driven by throttle/brake. Sensors produce data on every
-tick: an RGB image (blank), an instance-segmentation image with every vehicle painted as
-its box, and radar detections on the rear of every vehicle ahead. Real carla value types
+y=+3.5). Vehicles are kinematic bicycles driven by throttle/brake/steer. Sensors produce data
+on every tick: an RGB image (blank), an instance-segmentation image with every vehicle painted
+as its box, radar detections on the rear of every vehicle ahead, and collision events. Real carla value types
 (Location, Transform, Vector3D, ...) are used, so the code under test runs unchanged.
 
 Usage: monkeypatch.setattr(carla, "Client", FakeClient)
@@ -55,7 +55,8 @@ class FakeBlueprint:
 
 class FakeLibrary:
     IDS = ["vehicle.tesla.model3", "vehicle.audi.tt", "vehicle.audi.a2", "vehicle.lincoln.mkz_2020",
-           "sensor.camera.rgb", "sensor.camera.instance_segmentation", "sensor.other.radar"]
+           "sensor.camera.rgb", "sensor.camera.instance_segmentation", "sensor.other.radar",
+           "sensor.other.collision"]
 
     def find(self, bp_id):
         if bp_id not in self.IDS:
@@ -73,6 +74,7 @@ class FakeWaypoint:
         self.lane_id = lane_id
         self.road_id = 1
         self.lane_type = carla.LaneType.Driving
+        self.lane_width = 3.5
         self.is_junction = False
         self.transform = carla.Transform(carla.Location(x=self.x, y=LANES[lane_id], z=0.0), carla.Rotation(yaw=0.0))
 
@@ -117,17 +119,19 @@ class FakeVehicle(FakeActor):
     def __init__(self, world, bp, transform):
         super().__init__(world, bp, transform)
         self.x, self.y, self.v = transform.location.x, transform.location.y, 0.0
+        self.yaw = transform.rotation.yaw          # deg; CARLA is left-handed: positive = turning right
         self.control = carla.VehicleControl()
         self.bounding_box = NS(location=carla.Location(z=0.7), extent=carla.Vector3D(2.4, 0.95, 0.75))
 
     def get_transform(self):
-        return carla.Transform(carla.Location(x=self.x, y=self.y, z=0.0), carla.Rotation(yaw=0.0))
+        return carla.Transform(carla.Location(x=self.x, y=self.y, z=0.0), carla.Rotation(yaw=self.yaw))
 
     def get_location(self):
         return self.get_transform().location
 
     def get_velocity(self):
-        return carla.Vector3D(x=self.v)
+        yaw = math.radians(self.yaw)
+        return carla.Vector3D(x=self.v * math.cos(yaw), y=self.v * math.sin(yaw))
 
     def apply_control(self, control):
         self.control = control
@@ -136,15 +140,17 @@ class FakeVehicle(FakeActor):
         pass
 
     def set_target_velocity(self, velocity):
-        self.v = velocity.x
+        self.v = math.hypot(velocity.x, velocity.y)
 
     def physics(self, dt):
         c = self.control
         accel = 3.5 * c.throttle - 8.0 * max(c.brake, 1.0 if c.hand_brake else 0.0) - 0.15 * (self.v > 0)
         self.v = max(0.0, self.v + accel * dt)
-        self.x += self.v * dt
-        # Steering pulls the car towards the lane it aims at.
-        self.y += 3.0 * c.steer * dt * min(1.0, self.v / 3.0)
+        # Kinematic bicycle: wheelbase 2.9 m, max steering angle 70 deg.
+        yaw = math.radians(self.yaw)
+        self.x += self.v * math.cos(yaw) * dt
+        self.y += self.v * math.sin(yaw) * dt
+        self.yaw += math.degrees(self.v / 2.9 * math.tan(math.radians(70.0) * c.steer) * dt)
 
 
 class FakeSensor(FakeActor):
@@ -166,6 +172,12 @@ class FakeSensor(FakeActor):
 
     def emit(self, frame, timestamp):
         if self.callback is None:
+            return
+        if self.type_id == "sensor.other.collision":
+            me = self.parent
+            for car in self._others():
+                if abs(car.x - me.x) < 4.8 and abs(car.y - me.y) < 1.9:
+                    self.callback(NS(frame=frame, timestamp=timestamp, other_actor=car))
             return
         if self.type_id.startswith("sensor.camera"):
             w, h = int(float(self.attrs["image_size_x"])), int(float(self.attrs["image_size_y"]))

@@ -89,3 +89,32 @@ def test_ego_driver_ignores_the_phantom_event():
     e = plan.events_of("phantom_brake")[0]
     ego = DriverModel(dataclasses.replace(plan, events=[e]))               # car_index None: not part of the column
     assert ego.accel(e.t_start + 0.1, PHANTOM_CRUISE_MPS, 12.0, PHANTOM_CRUISE_MPS) > -1.0
+
+
+def test_slow_jam_creeps_a_few_metres_bumper_to_bumper():
+    plan = make_scenario("slow_jam", 5)
+    assert 1.0 <= plan.initial_gap_m <= 2.0 and plan.ego_initial_speed_mps == 0.0
+    v = plan.lead_speed
+    assert v.max() <= 2.1                                              # walking pace
+    moving = np.flatnonzero(np.diff((v > 0).astype(int)))              # start/stop edges of each creep
+    moves = [v[s + 1:e + 1].sum() * plan.dt for s, e in zip(moving[::2], moving[1::2])]
+    assert len(moves) >= 5 and all(4.0 <= m <= 10.5 for m in moves)    # over and over, at most ~10 m
+    speeds, gaps = simulate_column(plan)
+    assert np.nanmin(gaps) > 0.5 and np.nanmax(gaps) < 7.0            # tight, and nobody touches
+    starts = [int(np.sum(np.diff((s > 0.05).astype(int)) == 1)) for s in speeds.T]
+    assert max(starts) <= starts[0] + 1                                # one start per creep: no lurching
+
+
+def test_fast_jam_is_the_same_queue_a_bit_looser():
+    plan = make_scenario("fast_jam", 5)
+    assert 3.0 <= plan.initial_gap_m <= 5.0 and plan.ego_initial_speed_mps == 0.0
+    v = plan.lead_speed
+    assert v.max() <= 3.3                                              # ~11 km/h at most
+    moving = np.flatnonzero(np.diff((v > 0).astype(int)))
+    moves = [v[s + 1:e + 1].sum() * plan.dt for s, e in zip(moving[::2], moving[1::2])]
+    assert len(moves) >= 4 and all(9.0 <= m <= 20.5 for m in moves)
+    speeds, gaps = simulate_column(plan)
+    assert np.nanmin(gaps) > 1.5 and np.nanmax(gaps) < 15.0
+    starts = [int(np.sum(np.diff((s > 0.05).astype(int)) == 1)) for s in speeds.T]
+    assert max(starts) <= starts[0] + 1
+    assert make_scenario("fast_cut_in", 5).events_of("cut_in")

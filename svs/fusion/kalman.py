@@ -9,6 +9,10 @@ State x = [gap, gap_rate]: gap in meters (bumper to bumper), gap_rate in m/s
 
 Q is the white-noise-acceleration model: the gap rate changes by random accelerations of
 standard deviation sigma_accel (the lead braking / accelerating in stop-and-go traffic).
+The ego's own acceleration is known (speed sensor), so it enters the prediction as a control
+input: d(gap_rate)/dt = a_lead - a_ego, with u = -a_ego and B = [dt^2/2, dt]. Without it a hard
+ego brake looks like a sudden lead acceleration, the prediction lags and the measurements get
+gated out exactly when they matter (issue #3).
 
 Sensors plug in through H and R:
 - radar  z = [gap, gap_rate], H = I            (range and Doppler range-rate)
@@ -51,9 +55,10 @@ class ConstantVelocityKF:
     def sigma_rate(self):
         return float(np.sqrt(self.P[1, 1]))
 
-    def predict(self, dt):
+    def predict(self, dt, accel=0.0):
+        """accel: known acceleration of the gap rate over dt (here minus the ego acceleration)."""
         F = np.array([[1.0, dt], [0.0, 1.0]])
-        self.x = F @ self.x
+        self.x = F @ self.x + np.array([0.5 * dt ** 2, dt]) * accel
         self.P = F @ self.P @ F.T + process_noise(dt, self.sigma_accel)
 
     def innovation(self, z, H, R):

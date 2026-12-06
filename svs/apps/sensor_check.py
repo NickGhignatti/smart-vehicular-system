@@ -73,7 +73,8 @@ def run(cfg, seconds=40.0, display=True, record_path=None, lateral_offset_m=0.0)
                     f"TTC {fmt(truth.ttc_s, '5.1f')} s  lat {truth.lateral_m:+5.2f} m",
                     f"RADAR rng {fmt(radar and radar.range_m, '6.2f')} m  "
                     f"vel {fmt(radar and radar.range_rate_mps, '+6.2f')} m/s  "
-                    f"lat {fmt(radar and radar.lateral_m, '+5.2f')} m  ({radar.n_points if radar else 0} pts)",
+                    f"lat {fmt(radar and radar.lateral_m, '+5.2f')} m  top {fmt(radar and radar.top_m, '+5.2f')} m  "
+                    f"({radar.n_points if radar else 0} pts)",
                 ]
                 if step % log_every == 0:
                     log.info(" | ".join(lines))

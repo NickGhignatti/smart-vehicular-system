@@ -53,6 +53,8 @@ def draw_warning_hud(img, step, mode, warning_cfg, truth=None):
     # Info panel.
     _panel(img, 8, 8, 232, 132)
     status = est.status if est.valid else "no lead"
+    if est.radar_only and est.confirmed:
+        status += " (radar only)"
     closing = est.closing_speed_mps if est.confirmed else None
     lines = [
         (f"{mode}  |  track: {status}", MUTED),

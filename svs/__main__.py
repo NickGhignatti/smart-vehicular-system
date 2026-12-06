@@ -26,7 +26,7 @@ from pathlib import Path
 
 from svs.config import load_config, load_overrides_file, with_overrides
 from svs.fusion.tracker import MODES
-from svs.scenarios import SCENARIOS
+from svs.scenarios import CARLA_ONLY, SCENARIOS, SYNTH_ONLY
 
 
 def _seeds(text):
@@ -85,19 +85,21 @@ def build_parser():
     camera.add_argument("--record", action="store_true", help="save the HUD video to OUTPUT_DIR")
 
     run = sub.add_parser("run", help="scenario with the live pipeline; saves a recording for evaluate")
-    run.add_argument("--scenario", choices=SCENARIOS, default="stop_and_go")
+    run.add_argument("--scenario", choices=[s for s in SCENARIOS if s not in SYNTH_ONLY], default="stop_and_go")
     run.add_argument("--seed", type=int, default=None, help="scenario seed (default: SEED from .env)")
     run.add_argument("--seconds", type=float, default=90.0, help="simulated duration")
     run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by ACC")
-    run.add_argument("--control", choices=("warn", "acc"), default="warn",
-                     help="warn: a scripted driver drives the ego; acc: the gap controller drives it")
+    run.add_argument("--control", choices=("warn", "assist", "acc"), default="warn",
+                     help="warn: a scripted driver drives the ego; assist: as warn, but on a warning the system "
+                          "releases the throttle and brakes gently; acc: the gap controller drives it")
     run.add_argument("--detector", choices=("instance", "yolo"), help="override CameraPerceptionConfig.detector")
     run.add_argument("--weather", default="ClearNoon", help="carla.WeatherParameters preset (Lab2), e.g. HardRainNoon")
     run.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
     run.add_argument("--video", action="store_true", help="also save the HUD video (demo deliverable)")
 
     synth = sub.add_parser("synth", help="generate synthetic recordings (no simulator)")
-    synth.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=list(SCENARIOS))
+    synth_names = [s for s in SCENARIOS if s not in CARLA_ONLY]
+    synth.add_argument("--scenarios", nargs="+", choices=synth_names, default=synth_names)
     synth.add_argument("--seeds", type=_seeds, default=_seeds("1-3"), help='e.g. "1-5" or "1,4,9"')
     synth.add_argument("--seconds", type=float, default=90.0)
     synth.add_argument("--out", type=Path, help="default: OUTPUT_DIR/recordings/synthetic")

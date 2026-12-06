@@ -42,7 +42,7 @@ def _style(ax):
     ax.xaxis.label.set_color(INK_2)
 
 
-def _shade_events(ax, events, label=False):
+def _shade_events(ax, events, label=False, span=100.0):
     last_label_end, row = -1e9, 0
     for start, end, kind, *_ in sorted(events, key=lambda e: e[0]):
         if kind == "distraction":
@@ -53,7 +53,6 @@ def _shade_events(ax, events, label=False):
             row = row + 1 if start < last_label_end else 0
             ax.text(start, 1.0 + 0.06 * row, EVENT_LABELS.get(kind, kind), transform=ax.get_xaxis_transform(),
                     fontsize=7, color=INK_2, va="bottom")
-            span = ax.get_xlim()[1] - ax.get_xlim()[0]
             last_label_end = start + 0.11 * span
 
 
@@ -71,7 +70,7 @@ def plot_run(recording, series_by_mode, path, ttc_on_s=2.5, label_ttc_s=2.5, tit
 
     # (a) gap
     ax = axes[0]
-    _shade_events(ax, events, label=True)
+    _shade_events(ax, events, label=True, span=float(t[-1] - t[0]) if len(t) > 1 else 100.0)
     ax.scatter(t, first["camera_gap"], s=3, color=COLORS["camera"], alpha=0.35, linewidths=0, label="camera measurement")
     ax.scatter(t, first["radar_gap"], s=3, color=COLORS["radar"], alpha=0.35, linewidths=0, label="radar measurement")
     for mode in filtered:

@@ -18,8 +18,8 @@ def cam(gap, sigma=1.0, lateral=0.0):
     return GapMeasurement("camera", gap, sigma, lateral)
 
 
-def radar(gap, rate, sigma=0.3, sigma_rate=0.2, lateral=0.0):
-    return GapMeasurement("radar", gap, sigma, lateral, rate, sigma_rate)
+def radar(gap, rate, sigma=0.3, sigma_rate=0.2, lateral=0.0, vehicle_like=True):
+    return GapMeasurement("radar", gap, sigma, lateral, rate, sigma_rate, vehicle_like)
 
 
 # --- measurement conversion ------------------------------------------------------------
@@ -89,11 +89,14 @@ def test_mode_ignores_other_sensor():
 
 def test_fused_needs_the_camera_to_confirm():
     t = LeadTracker(CFG, "fused")
+    gap = 15.0
     for _ in range(10):
-        est = t.step(DT, radar=radar(15, -8))   # radar-only object (e.g. ghost or clutter)
+        gap -= 8 * DT
+        est = t.step(DT, radar=radar(gap, -8, vehicle_like=False))   # radar-only clutter / ghost
     assert est.status == "tentative" and not est.confirmed
-    est = t.step(DT, camera=cam(est.gap_m - 8 * DT), radar=radar(est.gap_m - 8 * DT, -8))
-    assert est.status == "confirmed"
+    gap -= 8 * DT
+    est = t.step(DT, camera=cam(gap), radar=radar(gap, -8, vehicle_like=False))
+    assert est.status == "confirmed" and not est.radar_only
 
 
 def test_fused_continues_on_radar_during_camera_occlusion():

@@ -34,6 +34,8 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # Linux/m
 cp .env.example .env    # then set CARLA_HOST / CARLA_PORT of the remote simulator
 ```
 
+Full explanation of the system (for the report and presentation): [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+
 ## Usage
 
 Activate the venv (`.venv\Scripts\activate` on Windows, `source .venv/bin/activate` elsewhere), then
@@ -56,6 +58,8 @@ Examples:
 python -m svs run --scenario stop_and_go --seed 1                  # scripted driver, fused warning on the HUD
 python -m svs run --scenario occlusion --seed 11 --mode camera --video
 python -m svs run --scenario stop_and_go --seed 2 --control acc    # gentle slow-down controller drives
+python -m svs run --scenario highway_jam --seed 1 --control assist # motorway queue; on a warning the system brakes gently
+python -m svs -v run --scenario highway_cut_in --seed 1            # a car of the next queue cuts in (-v: its position)
 python -m svs evaluate outputs/recordings/carla                    # all recordings in a folder
 python -m svs --set fusion.sigma_accel_mps2=2.5 evaluate "outputs/recordings/carla/stop_and_go_*.npz"
 python -m svs --config-file config/calibration.json --config-file config/best.json evaluate ...
@@ -64,7 +68,11 @@ python -m svs --config-file config/calibration.json --config-file config/best.js
 Global options (before the command): `--host`, `--port`, `--town` override `.env`;
 `--set section.field=value` (repeatable) and `--config-file file.json` (repeatable) override any
 config value without editing code. Scenarios: `approach` (calibration), `stop_and_go`,
-`occlusion`, `cut_in`. Weather: `--weather HardRainNoon` (any `carla.WeatherParameters` preset).
+`occlusion`, `cut_in`; queues `jam_queue`, `jam_neighbors`, `jam_cut_in`, `phantom_jam`; motorway
+queues `highway_jam`, `highway_cut_in` (CARLA only). Control: `--control warn` (scripted driver,
+warning only), `assist` (scripted driver; on a warning the system releases the throttle and brakes
+gently), `acc` (the gap controller drives). Weather: `--weather HardRainNoon` (any
+`carla.WeatherParameters` preset).
 
 Every simulator run uses synchronous mode (`FIXED_DELTA_SECONDS`, default 0.05 s), reads sensor
 data matched to the simulation frame, and on exit destroys its actors and restores the server
@@ -139,6 +147,7 @@ svs/
   config.py            .env values (machine) + parameters (code); tunables marked TUNE:
   pipeline.py          per-frame chain shared by live runs and replays
   scenarios.py         stop-and-go profile, IDM driver with distractions, events
+  synth_curve.py       synthetic "curve_stop" scenario (issue #3: stopped lead after a bend)
   synth.py             synthetic CARLA-like recordings (development only)
   evaluation.py        metrics: accuracy, noise, false / missed warnings, latency
   calibration.py       robust statistics for sensor calibration

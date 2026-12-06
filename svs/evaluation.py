@@ -13,6 +13,11 @@ Warning metrics, event based:
   within [start - tolerance, end + tolerance]; otherwise it is a FALSE warning;
 - a critical episode with no warning overlapping it (+- tolerance) is MISSED;
 - latency = warning start - episode start for detected episodes (negative = early).
+
+Contacts: the number of collisions of the ego with the lead in the recording (collision
+sensor, or ground-truth gap <= CONTACT_GAP_M for recordings without one). In warn runs they
+come from the scripted driver, not from the pipeline, and are the same for every mode; a
+critical episode that ends in a contact is the one a missed warning costs most.
 """
 
 import math
@@ -24,6 +29,7 @@ from svs.pipeline import replay
 
 MAX_RANGE_M = 50.0
 MIN_EPISODE_S = 0.2
+CONTACT_GAP_M = 0.1
 
 
 def segments(mask, t):
@@ -116,6 +122,9 @@ def series(recording, results):
         "est_sigma_gap": confirmed(lambda e: e.sigma_gap_m),
         "ttc": arr(lambda r: r.warning.ttc_s),
         "warning": np.array([r.warning.active for r in results], dtype=bool),
+        "radar_only": np.array([r.estimate.radar_only for r in results], dtype=bool),
+        "contact": np.array([f.collision for f in recording], dtype=bool)
+                   | (np.nan_to_num(recording.truth_array("gap_m"), nan=np.inf) <= CONTACT_GAP_M),
         "nis_camera": arr(lambda r: r.estimate.nis.get("camera", np.nan)),
         "nis_radar": arr(lambda r: r.estimate.nis.get("radar", np.nan)),
     }
@@ -132,6 +141,7 @@ def evaluate_recording(recording, cfg, modes=MODES, seed=None):
                "duration_s": recording.duration_s}
         row.update(estimate_metrics(s["est_gap"], s["est_rate"], s["gt_gap"], s["gt_rate"]))
         row.update(warning_metrics(s["warning"], s["gt_ttc"], s["t"], cfg.warning))
+        row["contacts"] = len(segments(s["contact"], s["t"]))
         rows.append(row)
     return rows, all_series
 
@@ -152,8 +162,8 @@ def summarize(rows):
         agg = {"mode": mode, "recordings": len(sub), "minutes": minutes}
         for key in ("availability", "gap_rmse_m", "rate_rmse_mps", "gap_noise_m", "rate_noise_mps", "latency_s"):
             agg[key] = mean(key)
-        for key in ("warnings", "false_warnings", "critical_episodes", "missed"):
-            agg[key] = int(sum(r[key] for r in sub))
+        for key in ("warnings", "false_warnings", "critical_episodes", "missed", "contacts"):
+            agg[key] = int(sum(r.get(key, 0) for r in sub))
         agg["false_per_min"] = agg["false_warnings"] / minutes if minutes else math.nan
         out.append(agg)
     return out

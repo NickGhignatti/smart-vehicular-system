@@ -96,9 +96,17 @@ def spawn_ego_and_lead(world, rng, gap_m=25.0, straight_len_m=250.0, lateral_off
     ego_bp = pick_vehicle_bp(world, "svs_ego", ("vehicle.tesla.model3", "vehicle.audi.tt"), rng)
     lead_bp = pick_vehicle_bp(world, "svs_lead", ("vehicle.lincoln.mkz_2020", "vehicle.audi.a2", "vehicle.tesla.model3"), rng)
 
-    starts = find_straight_lane_starts(world.get_map(), rng, length_m=straight_len_m)
+    # Shorter straights are accepted when the map has none that long (Town06: ~150-200 m before a
+    # junction); the scenario then simply continues around the bend.
+    length, min_length = straight_len_m, max(gap_m + 40.0, 80.0)
+    starts = find_straight_lane_starts(world.get_map(), rng, length_m=length)
+    while not starts and length * 0.75 >= min_length:
+        length *= 0.75
+        starts = find_straight_lane_starts(world.get_map(), rng, length_m=length)
     if not starts:
-        raise RuntimeError(f"No straight lane of {straight_len_m:.0f} m found on this map")
+        raise RuntimeError(f"No straight lane of {min_length:.0f} m found on this map")
+    if length < straight_len_m:
+        log.warning("No straight lane of %.0f m on this map: using %.0f m", straight_len_m, length)
     log.info("Found %d straight-lane candidates", len(starts))
 
     lift = carla.Location(z=0.3)
