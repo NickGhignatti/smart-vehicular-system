@@ -26,6 +26,7 @@ from svs.fusion.measurements import GapMeasurement, from_camera, from_radar, veh
 from svs.fusion.tracker import TrackEstimate, make_estimator
 from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.camera_tracker import CameraMeasurement, FrontCameraTracker
+from svs.perception.cut_in import CutInWatch
 from svs.perception.detector import ReplayDetector
 from svs.perception.occlusion import apply_camera_events
 from svs.perception.radar import RadarMeasurement, adjacent_lane_objects, radar_clusters
@@ -51,6 +52,7 @@ class StepResult:
     command: Optional[ControlCommand]
     detections: list                         # boxes after the noise model (for drawing)
     curvature: float = 0.0                   # predicted-path curvature used by the corridors
+    cut_in: bool = False                     # letting a car in from the side (svs.perception.cut_in)
 
 
 class Pipeline:
@@ -73,6 +75,7 @@ class Pipeline:
                                   pc.instance_noise_px if noisy else 0.0,
                                   pc.instance_miss_rate if noisy else 0.0, rng_camera)
         self.camera_tracker = FrontCameraTracker(self.camera_model, detector, pc, meta.camera_bumper_offset_m)
+        self.cut_in = CutInWatch(self.camera_model, pc)
         self.radar_degrader = RadarDegrader(cfg.radar_perception, rng_radar)
         self.estimator = make_estimator(mode, cfg.fusion)
         self.warning = ForwardCollisionWarning(cfg.warning)
@@ -89,6 +92,8 @@ class Pipeline:
             detections = apply_camera_events(detections, self.meta.events, frame.timestamp, self.camera_model.width)
         curvature = path_curvature(frame.ego_yaw_rate_rps, frame.ego_speed_mps, cfg.path)
         camera = self.camera_tracker.update(frame.frame, frame.timestamp, {"detections": detections}, curvature)
+        cut_in = self.cut_in.update(dt, self.camera_tracker.detections, self.camera_tracker.lead,
+                                    frame.ego_speed_mps, frame.ego_yaw_rate_rps)
         points = self.radar_degrader.apply(frame.radar_points, frame.ego_speed_mps, dt)
         clusters = radar_clusters(points, curvature=curvature) if len(points) else []
         radar, radar_gap = self._associate_radar(clusters, dt)
@@ -103,9 +108,9 @@ class Pipeline:
         if self.controller:
             neighbours = [m for m in adjacent_lane_objects(points, curvature=curvature)
                           if vehicle_like(m, cfg.radar_perception)] if len(points) else []
-            command = self.controller.step(dt, estimate, frame.ego_speed_mps, neighbours)
+            command = self.controller.step(dt, estimate, frame.ego_speed_mps, neighbours, cut_in)
         return StepResult(frame.timestamp, camera, radar, camera_gap, radar_gap, estimate, warning, command,
-                          self.camera_tracker.detections, curvature)
+                          self.camera_tracker.detections, curvature, cut_in)
 
     def _radar_gap(self, m):
         return from_radar(m, self.meta.radar_bumper_offset_m, self.cfg.radar_perception,
