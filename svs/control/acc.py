@@ -11,6 +11,8 @@ With a confirmed lead (closing = how fast the gap shrinks, room = gap - standsti
             The brake is (almost) never used.
     brake   only if closing^2 / 2 room exceeds what releasing gives (e.g. the lead stops abruptly)
 Without a lead: creep towards cruise_speed.
+Cut-in (svs.perception.cut_in): a car beside us is coming into our lane while we are slow: stop at
+coast_decel and hold until it is our lead ("let it in"), then follow it as usual.
 Neighbouring lanes: we do not sweep past a slow or stopped lane, where someone may pull out in
 front of us. For each car there the cap eases (at most 0.8 coast_decel) down to its speed +
 neighbour_margin (never below cruise_speed), reached when it is neighbour_ahead m ahead, and stays
@@ -36,7 +38,7 @@ class ControlCommand:
     accel_mps2: float
     throttle: float
     brake: float
-    reason: str   # "cruise", "coast", "brake", "emergency", "hold"
+    reason: str   # "cruise", "coast", "brake", "emergency", "hold", "yield"
 
 
 PEDAL_LAG_S = 0.35
@@ -105,8 +107,9 @@ class GapController:
         self.neighbours = [n for n in self.neighbours
                            if n[0] > -cfg.neighbour_behind_m and n[3] < cfg.neighbour_memory_s]
 
-    def step(self, dt, estimate, ego_speed_mps, neighbours=()):
-        """neighbours: RadarMeasurements of cars in the neighbouring lanes (adjacent_lane_objects)."""
+    def step(self, dt, estimate, ego_speed_mps, neighbours=(), cut_in=False):
+        """neighbours: RadarMeasurements of cars in the neighbouring lanes (adjacent_lane_objects);
+        cut_in: a car beside us is coming into our lane (CutInWatch)."""
         cfg = self.cfg
         self._watch_neighbours(dt, neighbours, ego_speed_mps)
         cap = cfg.cruise_speed_mps
@@ -143,6 +146,8 @@ class GapController:
             if time_to_collision(estimate.gap_m, -rate) < cfg.emergency_ttc_s:
                 target = lower = -cfg.emergency_decel_mps2
                 reason, emergency = "emergency", True
+        if cut_in and not emergency:
+            target, reason = min(target, -cfg.coast_decel_mps2), "yield"
 
         target = float(np.clip(target, lower, cfg.max_accel_mps2))
         if not emergency:

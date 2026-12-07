@@ -29,6 +29,16 @@ def run(lead_speed_fn, seconds=60.0, gap0=30.0, v0=8.0, lag_s=0.3):
     return log
 
 
+def test_yields_gently_to_a_cut_in_then_holds():
+    ctrl, v, log = GapController(CFG), 1.5, []
+    for _ in range(60):
+        cmd = ctrl.step(DT, None, v, cut_in=True)
+        v = max(0.0, v + cmd.accel_mps2 * DT)
+        log.append(cmd)
+    assert log[0].reason == "yield" and log[-1].reason == "hold"
+    assert min(c.accel_mps2 for c in log) >= -CFG.coast_decel_mps2
+
+
 def test_creeps_behind_a_slow_lead_without_closing_in():
     log = run(lambda t: 1.0, gap0=6.0, v0=0.0)
     gaps = np.array([g for g, *_ in log])

@@ -153,7 +153,7 @@ svs/
   calibration.py       robust statistics for sensor calibration
   plots.py, hud.py     report figures, live warning widget
   sim/                 CARLA plumbing: session, spawning, sensors, traffic, ground truth
-  perception/          camera (geometry, detector, lead selection, tracker), radar (+ noise model), occlusion
+  perception/          camera (geometry, detector, lead selection, tracker, cut-in watch), radar (+ noise model), occlusion
   fusion/              measurements (common frame), Kalman filter, lead tracker (3 modes + raw baselines)
   decision/            TTC, headway, forward-collision warning
   control/             ACC gap controller, speed controller for scripted vehicles
