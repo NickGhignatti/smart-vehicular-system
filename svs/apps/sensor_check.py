@@ -15,7 +15,9 @@ import random
 import carla
 import cv2
 
-from svs.apps.common import draw_hud, fmt, open_video_writer, speed_control
+from svs.apps.common import draw_hud, open_video_writer
+from svs.control.speed import SpeedController
+from svs.hud import fmt
 from svs.perception.radar import extract_radar_measurements
 from svs.sim.ground_truth import lead_truth
 from svs.sim.sensors import SensorSync, image_to_bgr, radar_to_array, spawn_camera, spawn_radar
@@ -49,6 +51,7 @@ def run(cfg, seconds=40.0, display=True, record_path=None, lateral_offset_m=0.0)
         steps = int(seconds / sim.dt)
         log_every = int(round(1.0 / sim.dt))
         missing = {"camera": 0, "radar": 0}
+        ego_speed = SpeedController()
         step = -1
         try:
             for step in range(steps):
@@ -64,7 +67,8 @@ def run(cfg, seconds=40.0, display=True, record_path=None, lateral_offset_m=0.0)
                     radar = extract_radar_measurements(radar_to_array(data["radar"]))
 
                 target = 0.0 if truth.gap_m < STOP_GAP_M else TARGET_SPEED_KMH
-                ego.apply_control(speed_control(truth.ego_speed_mps, target))
+                throttle, brake = ego_speed.step(sim.dt, truth.ego_speed_mps, target / 3.6)
+                ego.apply_control(carla.VehicleControl(throttle=throttle, brake=brake))
                 follow_spectator(sim.spectator, ego.get_transform())
 
                 lines = [

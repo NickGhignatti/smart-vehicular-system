@@ -16,8 +16,9 @@ import carla
 import cv2
 import numpy as np
 
-from svs.apps.common import (bumper_offset, camera_height_above_road, draw_hud, fmt, open_video_writer, settle,
-                             speed_control)
+from svs.apps.common import bumper_offset, camera_height_above_road, draw_hud, open_video_writer, settle
+from svs.control.speed import SpeedController
+from svs.hud import fmt
 from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.camera_tracker import FrontCameraTracker
 from svs.perception.detector import make_detector
@@ -89,6 +90,7 @@ def run(cfg, seconds=60.0, display=True, record_path=None, detector_name=None):
         steps = int(seconds / sim.dt)
         log_every = int(round(1.0 / sim.dt))
         errors = []
+        ego_speed = SpeedController()
         try:
             for step in range(steps):
                 frame = sim.tick()
@@ -118,7 +120,8 @@ def run(cfg, seconds=60.0, display=True, record_path=None, detector_name=None):
                     errors.append(m.gap_m - truth.gap_m)
 
                 target = 0.0 if truth.gap_m < STOP_GAP_M else TARGET_SPEED_KMH
-                ego.apply_control(speed_control(truth.ego_speed_mps, target))
+                throttle, brake = ego_speed.step(sim.dt, truth.ego_speed_mps, target / 3.6)
+                ego.apply_control(carla.VehicleControl(throttle=throttle, brake=brake))
                 follow_spectator(sim.spectator, ego.get_transform())
 
                 lines = [
