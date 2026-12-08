@@ -44,6 +44,8 @@ class RecordingMeta:
     # Time windows [t_start, t_end, kind] of scripted events (cut-in), used to annotate plots.
     events: list = field(default_factory=list)
     notes: str = ""
+    driver: str = "acc"              # who drove the ego: "acc" (ours) or "idm" (human stand-in)
+    radar: dict = field(default_factory=dict)      # RadarConfig fields of the run
 
 
 @dataclass
@@ -61,6 +63,9 @@ class FrameData:
     ego_lane_offset_m: float = math.nan    # signed distance from the centre of the lane it is in
     lead_lane_offset_m: float = math.nan
     collision: bool = False          # the ego collision sensor fired in this frame
+    throttle: float = math.nan       # pedals applied to the ego in this frame (NaN: not recorded)
+    brake: float = math.nan
+    safety_brake: bool = False       # the runner's ground-truth safety brake overrode the driver
 
 
 class Recording:
@@ -126,6 +131,9 @@ class Recording:
             ego_lane_offset=np.array([f.ego_lane_offset_m for f in frames], dtype=np.float64),
             lead_lane_offset=np.array([f.lead_lane_offset_m for f in frames], dtype=np.float64),
             collision=np.array([f.collision for f in frames], dtype=bool),
+            throttle=np.array([f.throttle for f in frames], dtype=np.float64),
+            brake=np.array([f.brake for f in frames], dtype=np.float64),
+            safety_brake=np.array([f.safety_brake for f in frames], dtype=bool),
         )
         return path
 
@@ -144,6 +152,9 @@ class Recording:
             yaw_rate, collision = z["ego_yaw_rate"], z["collision"]
             ego_pose, lead_pose = z["ego_pose"], z["lead_pose"]
             ego_off, lead_off = z["ego_lane_offset"], z["lead_lane_offset"]
+            throttle = z.get("throttle", np.full(n, np.nan))      # older files have no pedals
+            brake = z.get("brake", np.full(n, np.nan))
+            safety = z.get("safety_brake", np.zeros(n, dtype=bool))
             for i in range(n):
                 dets = [Detection(tuple(float(c) for c in boxes[k]), float(scores[k]), str(labels[k]))
                         for k in range(di[i], di[i + 1])]
@@ -157,5 +168,6 @@ class Recording:
                                         dets, radar[ri[i]:ri[i + 1]].astype(np.float64), truth,
                                         float(yaw_rate[i]), tuple(float(v) for v in ego_pose[i]),
                                         tuple(float(v) for v in lead_pose[i]), float(ego_off[i]),
-                                        float(lead_off[i]), bool(collision[i])))
+                                        float(lead_off[i]), bool(collision[i]), float(throttle[i]),
+                                        float(brake[i]), bool(safety[i])))
         return cls(meta, frames)

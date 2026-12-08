@@ -44,6 +44,26 @@ def test_recording_roundtrip(tmp_path):
     assert b.truth is None and b.detections == [] and b.radar_points.shape == (0, 4)
 
 
+def test_recording_keeps_pedals_and_driver(tmp_path):
+    rec = Recording(make_meta(driver="idm", radar={"points_per_second": 6000}))
+    rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4)), throttle=0.3, brake=0.1, safety_brake=True))
+    loaded = Recording.load(rec.save(tmp_path / "r.npz"))
+    assert loaded.meta.driver == "idm" and loaded.meta.radar == {"points_per_second": 6000}
+    frame = loaded.frames[0]
+    assert (frame.throttle, frame.brake, frame.safety_brake) == (0.3, 0.1, True)
+
+
+def test_recording_without_pedals_still_loads(tmp_path):
+    rec = Recording(make_meta())
+    rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4))))
+    path = rec.save(tmp_path / "r.npz")
+    with np.load(path) as npz:
+        old = {k: v for k, v in npz.items() if k not in ("throttle", "brake", "safety_brake")}
+    np.savez(path, **old)
+    frame = Recording.load(path).frames[0]
+    assert math.isnan(frame.brake) and frame.safety_brake is False
+
+
 # --- noise models ---------------------------------------------------------------------------
 
 def test_perturb_keeps_truncated_edges_on_the_border():
