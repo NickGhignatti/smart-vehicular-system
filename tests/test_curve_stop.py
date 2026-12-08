@@ -269,28 +269,6 @@ def test_curve_stop_fused_warns_in_time_and_stays_physical(curve_recordings):
         assert rows[0]["false_warnings"] == 0 and rows[0]["missed"] == 0
 
 
-# --- camera height (the +2.5 m camera bias of the Town06 runs) -------------------------------------
-
-def test_calibrate_recovers_a_wrong_camera_height(tmp_path):
-    """Recordings measured the camera 0.3 m too high (car not yet resting on the road): the
-    ground-plane distance came out ~20% long. calibrate must suggest the true height (not the overhang),
-    and applying it must remove the bias."""
-    from svs.apps import calibrate
-    rec = generate("approach", 1, load_config(), 40.0)
-    rec.meta.camera_mount_height_m = 1.7                    # true: 1.4 (CameraConfig.z)
-    path = rec.save(tmp_path / "approach.npz")
-    suggest, checks = calibrate.run(load_config(), [path], tmp_path / "cal")
-    assert suggest["camera_perception.mount_height_m"] == pytest.approx(1.4, abs=0.05)
-    assert "camera_perception.bottom_to_rear_m" not in suggest   # lead-car property, never fitted
-    assert any("camera height" in c for c in checks)
-    fixed = with_overrides(load_config(), {k: v for k, v in suggest.items() if k.startswith("camera_perception")})
-    s = series(rec, replay(rec, fixed, "camera"))
-    err = s["camera_gap"] - s["gt_gap"]
-    assert abs(np.nanmedian(err)) < 0.3
-    again, checks = calibrate.run(fixed, [path], tmp_path / "cal2")
-    assert "camera_perception.mount_height_m" not in again   # consistent now
-
-
 # --- radar association with the track --------------------------------------------------------------
 
 def test_radar_measures_the_tracked_lead_behind_low_clutter():

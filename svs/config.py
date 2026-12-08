@@ -8,7 +8,6 @@ Two sources, on purpose:
 """
 
 import dataclasses
-import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,11 +64,9 @@ class CameraPerceptionConfig:
     sigma_car_width_m: float = 0.15
     sigma_px: float = 1.5              # TUNE: box-edge pixel noise of the detector in use
     # The lowest visible point of the lead is its rear tires, ahead of its rear bumper.
-    # TUNE: `python -m svs calibrate` reports the camera bias on an approach recording.
     bottom_to_rear_m: float = 0.9
     # Camera height above the road. 0 = use the height measured at the start of each run (stored in
-    # the recording). TUNE: `calibrate` suggests it when the ground-plane error grows with distance
-    # (wrong height), e.g. for recordings made before the settle fix (measured 1.7 m vs 1.4 m).
+    # the recording).
     mount_height_m: float = 0.0
     min_box_px: int = 12
     border_px: int = 2
@@ -106,12 +103,10 @@ class RadarConfig:
 @dataclass(frozen=True)
 class RadarPerceptionConfig:
     # 1-sigma noise of RadarMeasurement, used as Kalman measurement noise.
-    # TUNE: fit from `python -m svs calibrate` on an approach recording.
     sigma_range_m: float = 0.15
     sigma_range_per_m: float = 0.005   # extra range sigma per meter of range
     sigma_rate_mps: float = 0.15
     # Systematic range offset (measured - true), removed from every reading.
-    # TUNE: `python -m svs calibrate` reports it.
     range_bias_m: float = 0.0
     # Degradation applied on top of the CARLA detections (CARLA's radar has no noise model).
     # Real automotive radars: ~0.1 m / ~0.1 m/s per detection, occasional ghost targets.
@@ -130,7 +125,7 @@ class RadarPerceptionConfig:
     # Only a vehicle-like radar target may confirm a fused track without the camera (FusionConfig.urgent_*).
     # Close in, the radar's vertical field of view cannot reach that high: the threshold drops
     # to half of what it can see (0.5 * range * tan(vertical_fov / 2)), always above the mount.
-    # TUNE: check `top` in `python -m svs sensors` on the real lead (expect > 0.1 m beyond ~3 m).
+    # TUNE: on the real lead the target top is above 0.1 m beyond ~3 m.
     vehicle_min_points: int = 4
     vehicle_min_top_m: float = 0.1
     vertical_fov_deg: float = 10.0     # same as RadarConfig.vertical_fov
@@ -156,7 +151,7 @@ class FusionConfig:
     gate_chi2_1d: float = 6.63
     gate_chi2_2d: float = 9.21
     # Camera measurement sigma multiplier (the pixel-error model may be optimistic in CARLA).
-    # TUNE: set so the camera NIS mean is ~1 (calibrate reports it).
+    # TUNE: set so the camera NIS mean is ~1.
     camera_sigma_scale: float = 1.0
     radar_sigma_scale: float = 1.0
     # Track management ("object persistence").
@@ -261,7 +256,7 @@ def with_overrides(cfg, overrides):
     """Return cfg with "section.field" -> value overrides applied (strings are cast to the field type).
 
     Example: {"fusion.sigma_accel_mps2": "2.0", "warning.ttc_on_s": 2.2}
-    Used by `--set` / `--config-file` on the command line and by the tuning tools.
+    Used by `--set` on the command line.
     """
     sections = {}
     for key, value in overrides.items():
@@ -278,10 +273,3 @@ def with_overrides(cfg, overrides):
     for section, values in sections.items():
         cfg = dataclasses.replace(cfg, **{section: dataclasses.replace(getattr(cfg, section), **values)})
     return cfg
-
-
-def load_overrides_file(path):
-    """JSON file {"section.field": value, ...} (written by `calibrate` / `tune`)."""
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-    return {k: v for k, v in data.items() if not k.startswith("_")}

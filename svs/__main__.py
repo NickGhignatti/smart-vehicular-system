@@ -6,12 +6,9 @@ Simulator commands (need a CARLA server):
 Offline commands (no simulator):
   synth       generate synthetic recordings (development / dry runs only)
   evaluate    replay recordings in every mode: metrics table + report figures
-  calibrate   sensor bias / noise from recordings -> suggested config values
-  tune        grid search of fusion / warning parameters on recordings
 
 Any config value can be changed without editing code:
   --set fusion.sigma_accel_mps2=2.0 --set warning.ttc_on_s=2.2
-  --config-file calibration.json --config-file best.json   (later files win, --set wins over files)
 """
 
 import argparse
@@ -21,7 +18,7 @@ import logging
 import sys
 from pathlib import Path
 
-from svs.config import load_config, load_overrides_file, with_overrides
+from svs.config import load_config, with_overrides
 from svs.fusion.tracker import MODES
 from svs.scenarios import CARLA_ONLY, SCENARIOS, SYNTH_ONLY
 
@@ -62,8 +59,6 @@ def build_parser():
     parser.add_argument("--town", help="map to load, e.g. Town04 (overrides CARLA_TOWN)")
     parser.add_argument("--set", action="append", default=[], metavar="SECTION.FIELD=VALUE",
                         help="override a config value, e.g. --set fusion.sigma_accel_mps2=2.0 (repeatable)")
-    parser.add_argument("--config-file", type=Path, action="append", default=[],
-                        help="JSON of config overrides (from calibrate / tune); repeatable, later files win")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -92,15 +87,6 @@ def build_parser():
     evaluate.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
     evaluate.add_argument("--out", type=Path, help="default: OUTPUT_DIR/report")
     evaluate.add_argument("--no-plots", action="store_true")
-
-    calibrate = sub.add_parser("calibrate", help="sensor bias/noise from recordings -> suggested config")
-    calibrate.add_argument("recordings", nargs="+", help="best: `run --scenario approach` recordings")
-    calibrate.add_argument("--out", type=Path, help="default: OUTPUT_DIR/calibration")
-
-    tune = sub.add_parser("tune", help="grid search of fusion / warning parameters")
-    tune.add_argument("recordings", nargs="+", help="the TUNING set (keep separate test recordings!)")
-    tune.add_argument("--out", type=Path, help="default: OUTPUT_DIR/tuning")
-    tune.add_argument("--quick", action="store_true", help="smaller grid")
     return parser
 
 
@@ -109,8 +95,6 @@ def build_config(args):
     overrides = {k: v for k, v in (("host", args.host), ("port", args.port), ("town", args.town)) if v is not None}
     if overrides:
         cfg = dataclasses.replace(cfg, carla=dataclasses.replace(cfg.carla, **overrides))
-    for path in args.config_file:
-        cfg = with_overrides(cfg, load_overrides_file(path))
     pairs = {}
     for item in args.set:
         key, sep, value = item.partition("=")
@@ -148,12 +132,6 @@ def main(argv=None):
             from svs.apps import evaluate
             evaluate.run(cfg, _recordings(args.recordings), args.out or out / "report", args.modes,
                          plots=not args.no_plots)
-        elif args.command == "calibrate":
-            from svs.apps import calibrate
-            calibrate.run(cfg, _recordings(args.recordings), args.out or out / "calibration")
-        elif args.command == "tune":
-            from svs.apps import tune
-            tune.run(cfg, _recordings(args.recordings), args.out or out / "tuning", quick=args.quick)
     except RuntimeError as err:
         # carla raises RuntimeError for timeouts / unreachable server.
         log.error("%s", err)

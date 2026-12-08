@@ -40,7 +40,7 @@ def test_run_app_saves_a_usable_recording(cfg, scenario, control):
         assert any(a for a in rec.meta.events if a[2] == "cut_in")
 
 
-def test_evaluate_and_calibrate_on_fake_recording(cfg):
+def test_evaluate_on_fake_recording(cfg):
     from svs.apps import evaluate, run_scenario
     path = run_scenario.run(cfg, scenario="approach", seed=1, seconds=20.0, display=False)
     summary = evaluate.run(cfg, [path], cfg.output_dir / "report", plots=True)
@@ -49,29 +49,13 @@ def test_evaluate_and_calibrate_on_fake_recording(cfg):
     assert (cfg.output_dir / "report" / "summary.md").exists()
 
 
-def test_calibrate_camera_sigma_scale_is_stable_when_reapplied(tmp_path):
-    """Applying calibration.json and calibrating again must suggest the same scale, not compound it."""
-    from svs.apps import calibrate
-    from svs.config import with_overrides
-    from svs.synth import generate
-    cfg = load_config()
-    path = generate("approach", 1, cfg, 30.0).save(tmp_path / "approach.npz")
-    first, _ = calibrate.run(cfg, [path], tmp_path / "cal1")
-    scale = {"fusion.camera_sigma_scale": first["fusion.camera_sigma_scale"]}
-    second, _ = calibrate.run(with_overrides(cfg, scale), [path], tmp_path / "cal2")
-    assert second["fusion.camera_sigma_scale"] == pytest.approx(first["fusion.camera_sigma_scale"], abs=0.01)
-
-
 def test_offline_cli_end_to_end(tmp_path):
-    """synth -> calibrate -> tune -> evaluate --config-file, through the real entrypoint."""
+    """synth -> evaluate, through the real entrypoint."""
     from svs.__main__ import main
     rec_dir = tmp_path / "recs"
-    assert main(["synth", "--scenarios", "approach", "stop_and_go", "--seeds", "1", "--seconds", "25",
+    assert main(["synth", "--scenarios", "stop_and_go", "--seeds", "1", "--seconds", "25",
                  "--out", str(rec_dir)]) == 0
-    assert main(["calibrate", str(rec_dir / "synth_approach_1.npz"), "--out", str(tmp_path / "cal")]) == 0
-    assert main(["--set", "warning.on_frames=2", "tune", str(rec_dir / "synth_stop_and_go_1.npz"),
-                 "--quick", "--out", str(tmp_path / "tune")]) == 0
-    assert main(["--config-file", str(tmp_path / "cal" / "calibration.json"), "evaluate", str(rec_dir),
+    assert main(["--set", "warning.on_frames=2", "evaluate", str(rec_dir),
                  "--no-plots", "--out", str(tmp_path / "report")]) == 0
     summary = (tmp_path / "report" / "summary.md").read_text()
     assert "fused" in summary and "SYNTHETIC" in summary
