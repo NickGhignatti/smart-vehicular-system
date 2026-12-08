@@ -40,7 +40,6 @@ from svs.scenarios import (HIGHWAY_ADJACENT_SLOTS, NEIGHBOR_OFFSETS_M, QUEUE_SCE
                            follower_driver,
                             make_scenario)
 from svs.sim.ground_truth import lead_truth, nearest_lead_truth, speed_mps
-from svs.synth import cut_in_possible
 from svs.sim.sensors import SensorSync, image_to_bgr, image_to_bgra, radar_to_array, spawn_camera, spawn_radar
 from svs.sim.session import CarlaSession
 from svs.sim.spawn import follow_spectator, pick_vehicle_bp, spawn_column
@@ -61,6 +60,8 @@ SLOW_CUT_IN_MIN_GAP_M, SLOW_CUT_IN_MIN_EGO_SPEED, SLOW_CUT_IN_CLEARANCE_M = 5.5,
 # as soon as it crosses the lane line (closer, it is beside the ego: front-sensor blind spot).
 QUEUE_CUT_IN_VISIBLE_M = 3.0
 TRUTH_HORIZON_M = 100.0     # how far ahead along the lane the ground truth looks for the lead
+CAR_LENGTH_M = 4.5
+CUT_IN_CLEARANCE_M = 1.0    # free space the cutter needs in front of and behind it
 
 
 class ScriptedVehicle:
@@ -402,6 +403,12 @@ def _spawn_neighbors(world, carla_map, plan, start_wp, sim, vehicles, rng):
     return cars
 
 
+def cut_in_possible(gap_m, cutter_speed, ego_speed, lane_entry_s):
+    """Whether a car fits in the middle of the gap and the ego does not reach it before it is in the lane."""
+    room = (gap_m - CAR_LENGTH_M) / 2
+    return room >= CUT_IN_CLEARANCE_M and room + (cutter_speed - ego_speed) * lane_entry_s >= CUT_IN_CLEARANCE_M
+
+
 def _cut_in_gap(t, event, truth, ego_v, slow=False):
     """Gap to cut into now (m), or None: from the planned start on, wait for a moving gap the car fits in."""
     min_gap, min_v = (SLOW_CUT_IN_MIN_GAP_M, SLOW_CUT_IN_MIN_EGO_SPEED) if slow else (CUT_IN_MIN_GAP_M, CUT_IN_MIN_EGO_SPEED)
@@ -543,7 +550,7 @@ def _update_events(world, carla_map, plan, t, ego, lead, vehicles, others, sim, 
         if event.kind == "overtake":
             actor = spawn_in_lane(world, bp, ego_wp, -10.0, side, speed_mps=ego_v + 3.0)
         else:
-            # Centred in the free gap, at the speed of the car ahead (like svs.synth).
+            # Centred in the free gap, at the speed of the car ahead.
             ego_half = getattr(getattr(ego, "bounding_box", None), "extent", carla.Vector3D(2.4, 0, 0)).x
             actor = spawn_in_lane(world, bp, ego_wp, ego_half + 0.5 * gap, side, speed_mps=_cut_in_speed(truth, ego_v))
         if actor is None:

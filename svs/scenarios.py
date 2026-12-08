@@ -1,5 +1,5 @@
 
-"""Scenario definitions shared by the synthetic world and the CARLA runner (no CARLA here).
+"""Scenario definitions used by the CARLA runner (no CARLA here).
 
 A scenario fixes, for a given seed:
 - the lead speed profile over time (stop-and-go cycles, a parked lead, ...);
@@ -14,8 +14,6 @@ Scenarios:
     stop_and_go  lead cycles 0 -> ~30 km/h -> 0, ego follows (main study)
     occlusion    stop_and_go + camera occlusions and an adjacent car passing by
     cut_in       stop_and_go + a car cutting in between ego and lead
-    curve_stop   synthetic only (svs.synth_curve): the lead stops right after a bend, out of
-                 sight, the ego driver is distracted and the camera blind (issue #3)
 
 Jam scenarios: a column of JAM_CARS cars ahead of the ego (plan.n_ahead). Only the leader (car 0)
 follows plan.lead_speed; every other car follows the one in front with its own IDM driver
@@ -27,7 +25,7 @@ start at plan.ego_initial_speed_mps, spaced by plan.initial_gap_m (bumper to bum
     phantom_jam    leader at constant speed, one mid-column car brakes without reason
                    (event "phantom_brake", value = its index): the wave goes backwards to the ego
 
-Highway scenarios (CARLA only): a stalled multi-lane queue, like a motorway jam. HIGHWAY_AHEAD cars
+Highway scenarios: a stalled multi-lane queue, like a motorway jam. HIGHWAY_AHEAD cars
 ahead of the ego and plan.n_behind behind it in its lane, and a short queue beside it in one adjacent
 lane of the same direction (plan.adjacent_columns). Every car but the leaders follows the car in front of it
 with its own IDM driver.
@@ -35,13 +33,13 @@ with its own IDM driver.
     highway_cut_in  highway_jam + a car of an adjacent queue that changes lane into the gap in
                     front of the ego, once the gap is large enough
 
-Slow scenarios (CARLA only, SLOW_SCENARIOS): highway_jam bumper to bumper (1-2 m); the leader creeps
+Slow scenarios (SLOW_SCENARIOS): highway_jam bumper to bumper (1-2 m); the leader creeps
 5-10 m at walking pace and stops slowly, over and over (CRAWL_*); every driver keeps 1-2 m.
     slow_jam        the queue only
     slow_cut_in     slow_jam + a car of the (slower) adjacent queue squeezing in front of the ego as
                     soon as the gap fits it, hoping our lane is the faster one
 
-Fast scenarios (CARLA only, FAST_SCENARIOS): the same queue a bit looser (FAST_*): 3-5 m gaps, moves of
+Fast scenarios (FAST_SCENARIOS): the same queue a bit looser (FAST_*): 3-5 m gaps, moves of
 10-20 m up to ~11 km/h.
     fast_jam        the queue only
     fast_cut_in     fast_jam + a car of the adjacent queue changing lane into the gap in front of the
@@ -59,9 +57,7 @@ SLOW_SCENARIOS = ("slow_jam", "slow_cut_in")
 FAST_SCENARIOS = ("fast_jam", "fast_cut_in")
 QUEUE_SCENARIOS = SLOW_SCENARIOS + FAST_SCENARIOS     # leader crawls in bursts (_crawl_profile)
 HIGHWAY_SCENARIOS = ("highway_jam", "highway_cut_in") + QUEUE_SCENARIOS
-SCENARIOS = ("approach", "stop_and_go", "occlusion", "cut_in", "curve_stop") + JAM_SCENARIOS + HIGHWAY_SCENARIOS
-SYNTH_ONLY = ("curve_stop",)     # need a road shape the CARLA runner cannot pick: synthetic world only
-CARLA_ONLY = HIGHWAY_SCENARIOS   # dense multi-lane traffic: the synthetic world does not render it
+SCENARIOS = ("approach", "stop_and_go", "occlusion", "cut_in") + JAM_SCENARIOS + HIGHWAY_SCENARIOS
 # Kept small on purpose: with ~32 cars a 90 s run took ~400 s; 7 cars still give a stop-and-go queue.
 HIGHWAY_AHEAD = 2                # cars ahead of the ego in a highway scenario, leader included
 HIGHWAY_BEHIND = 1
@@ -183,11 +179,6 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
     if name == "approach":
         return ScenarioPlan(name, seed, duration_s, dt, np.zeros(n), initial_gap_m=50.0,
                             ego_initial_speed_mps=0.0)
-    if name == "curve_stop":
-        # Lead and ego cruise at 8 m/s; svs.synth_curve scripts the stop and sets the events.
-        return ScenarioPlan(name, seed, duration_s, dt, np.full(n, 8.0), initial_gap_m=float(rng.uniform(16.0, 22.0)),
-                            ego_initial_speed_mps=8.0)
-
     highway = name in HIGHWAY_SCENARIOS
     jam = name in JAM_SCENARIOS or highway
     if name == "phantom_jam":

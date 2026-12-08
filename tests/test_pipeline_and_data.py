@@ -16,7 +16,7 @@ from svs.perception.radar_noise import RadarDegrader
 from svs.pipeline import Pipeline, replay
 from svs.scenarios import DriverModel, approach_accel, make_scenario
 from svs.sim.ground_truth import LeadTruth
-from svs.synth import generate
+from tests.synthetic import following_recording
 
 CFG = load_config()
 
@@ -168,44 +168,32 @@ def test_with_overrides_casts_and_validates():
         with_overrides(CFG, {"fusion.nope": 1})
 
 
-# --- synthetic world + pipeline ------------------------------------------------------------
+# --- pipeline -------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def synthetic_stop_and_go():
-    return generate("stop_and_go", 4, CFG, duration_s=40.0)
+def following():
+    return following_recording()
 
 
-def test_synthetic_world_is_consistent(synthetic_stop_and_go):
-    rec = synthetic_stop_and_go
-    gt = rec.truth_array("gap_m")
-    assert np.isfinite(gt).all() and gt.min() > 0
-    assert np.mean([len(f.detections) > 0 for f in rec]) > 0.9
-    assert np.mean([len(f.radar_points) > 0 for f in rec]) > 0.9
-    # The clean camera boxes and radar points measure the right distance.
-    res = replay(rec, with_overrides(CFG, {"radar_perception.ghosts_per_minute": 0.0}), "radar_raw")
-    err = np.array([r.radar_gap.gap_m - g for r, g in zip(res, gt) if r.radar_gap])
-    assert abs(np.median(err)) < 0.1
-
-
-def test_all_modes_see_identical_measurements(synthetic_stop_and_go):
-    rec = synthetic_stop_and_go
+def test_all_modes_see_identical_measurements(following):
+    rec = following
     runs = {mode: replay(rec, CFG, mode) for mode in ("camera", "radar", "fused")}
     for a, b in zip(runs["camera"], runs["fused"]):
         assert a.camera_gap == b.camera_gap and a.radar_gap == b.radar_gap
     assert replay(rec, CFG, "fused")[-1].estimate == runs["fused"][-1].estimate   # deterministic
 
 
-def test_pipeline_with_control_outputs_commands(synthetic_stop_and_go):
-    p = Pipeline(CFG, synthetic_stop_and_go.meta, "fused", seed=1, with_control=True)
-    results = [p.step(f) for f in synthetic_stop_and_go.frames[:100]]
+def test_pipeline_with_control_outputs_commands(following):
+    p = Pipeline(CFG, following.meta, "fused", seed=1, with_control=True)
+    results = [p.step(f) for f in following.frames[:100]]
     assert all(r.command is not None for r in results)
     assert any(r.estimate.confirmed for r in results)
 
 
-def test_hud_draws_on_any_step(synthetic_stop_and_go):
+def test_hud_draws_on_any_step(following):
     from svs.hud import draw_warning_hud
-    p = Pipeline(CFG, synthetic_stop_and_go.meta, "fused", seed=1, with_control=True)
-    for f in synthetic_stop_and_go.frames[:30]:
+    p = Pipeline(CFG, following.meta, "fused", seed=1, with_control=True)
+    for f in following.frames[:30]:
         img = np.zeros((360, 640, 3), np.uint8)
         draw_warning_hud(img, p.step(f), "fused", CFG.warning, f.truth)
     assert img.any()

@@ -12,6 +12,7 @@ import pytest
 from svs.config import load_config
 from svs.data.recording import Recording
 from tests import fake_carla
+from tests.synthetic import following_recording
 
 
 @pytest.fixture
@@ -50,15 +51,12 @@ def test_evaluate_on_fake_recording(cfg):
 
 
 def test_offline_cli_end_to_end(tmp_path):
-    """synth -> evaluate, through the real entrypoint."""
+    """evaluate, through the real entrypoint."""
     from svs.__main__ import main
-    rec_dir = tmp_path / "recs"
-    assert main(["synth", "--scenarios", "stop_and_go", "--seeds", "1", "--seconds", "25",
-                 "--out", str(rec_dir)]) == 0
-    assert main(["--set", "warning.on_frames=2", "evaluate", str(rec_dir),
+    following_recording().save(tmp_path / "recs" / "following.npz")
+    assert main(["--set", "warning.on_frames=2", "evaluate", str(tmp_path / "recs"),
                  "--no-plots", "--out", str(tmp_path / "report")]) == 0
-    summary = (tmp_path / "report" / "summary.md").read_text()
-    assert "fused" in summary and "SYNTHETIC" in summary
+    assert "fused" in (tmp_path / "report" / "summary.md").read_text()
     with pytest.raises(SystemExit):
         main(["evaluate", str(tmp_path / "nothing_here*.npz")])
 

@@ -6,7 +6,6 @@ What went wrong, and the test that pins each fix:
 - the real lead at 9.8 m was gated out by a track on clutter   -> test_closer_vehicle_*
 - the hard braking at the end broke the constant-velocity filter -> test_ego_braking_*
 - the straight sensor corridors lost the lead in the bend      -> test_curved_corridor_*
-- end to end, on the synthetic replica of the Town06 bend      -> test_curve_stop_*
 """
 
 import dataclasses
@@ -19,13 +18,11 @@ from svs.config import FusionConfig, RadarPerceptionConfig, load_config, with_ov
 from svs.data.recording import FrameData, Recording
 from svs.decision.warning import ForwardCollisionWarning
 from svs.config import WarningConfig
-from svs.evaluation import evaluate_recording, series
 from svs.fusion.measurements import GapMeasurement, vehicle_like
 from svs.fusion.tracker import LeadTracker
 from svs.perception.lead_selector import LeadSelector
 from svs.perception.radar import RadarMeasurement, extract_radar_measurements, path_lateral
-from svs.pipeline import path_curvature, replay
-from svs.synth import generate
+from svs.pipeline import path_curvature
 from tests.synthetic import CAMERA, car_detection
 from tests.test_pipeline_and_data import make_meta
 
@@ -226,47 +223,6 @@ def test_recording_v2_fields_roundtrip_and_v1_files_still_load(tmp_path):
     np.savez_compressed(tmp_path / "v1.npz", **old)
     f = Recording.load(tmp_path / "v1.npz").frames[0]
     assert f.ego_yaw_rate_rps == 0.0 and not f.collision and math.isnan(f.ego_pose[0])
-
-
-# --- end to end on the synthetic Town06 bend -------------------------------------------------------
-
-OLD_BEHAVIOUR = {"path.use_yaw_rate": False, "fusion.urgent_confirm": False,
-                 "fusion.reinit_closer_after": 1000, "fusion.use_ego_accel": False}
-
-
-@pytest.fixture(scope="module")
-def curve_recordings():
-    return [generate("curve_stop", seed, load_config(), 30.0) for seed in (1, 2)]
-
-
-def critical_window(s):
-    first = np.where(s["gt_ttc"] < 2.5)[0][0]
-    contact = np.where(s["gt_gap"] < 3.0)[0][0]
-    return first, contact
-
-
-def test_curve_stop_scenario_is_the_issue(curve_recordings):
-    for rec in curve_recordings:
-        s = series(rec, replay(rec, load_config(), "fused"))
-        first, near = critical_window(s)
-        assert s["camera_gap"][first:near + 1].size and np.isnan(s["camera_gap"][first:near + 1]).all()   # camera blind
-        assert np.nanmin(s["gt_gap"]) < 1.5                                     # a near miss for the driver
-        old = series(rec, replay(rec, with_overrides(load_config(), OLD_BEHAVIOUR), "fused"))
-        assert not old["warning"][first - 20:near + 1].any()                    # before the fix: silent
-
-
-def test_curve_stop_fused_warns_in_time_and_stays_physical(curve_recordings):
-    cfg = load_config()
-    for rec in curve_recordings:
-        s = series(rec, replay(rec, cfg, "fused"))
-        first, near = critical_window(s)
-        assert s["warning"][first:near].any()                                   # warned before the gap was < 3 m
-        assert s["radar_only"][first:near].any()                                # ... on the radar alone
-        assert np.nanmin(s["est_gap"]) >= 0.0
-        err = np.abs(s["est_gap"] - s["gt_gap"])
-        assert np.nanmax(err) < 2.0                                             # never confirmed on the guardrail
-        rows, _ = evaluate_recording(rec, cfg, modes=("fused",))
-        assert rows[0]["false_warnings"] == 0 and rows[0]["missed"] == 0
 
 
 # --- radar association with the track --------------------------------------------------------------

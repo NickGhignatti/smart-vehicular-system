@@ -4,7 +4,6 @@ Simulator commands (need a CARLA server):
   run         a scenario with the full pipeline live: HUD, warning, optional ACC; saves a recording
 
 Offline commands (no simulator):
-  synth       generate synthetic recordings (development / dry runs only)
   evaluate    replay recordings in every mode: metrics table + report figures
 
 Any config value can be changed without editing code:
@@ -20,19 +19,7 @@ from pathlib import Path
 
 from svs.config import load_config, with_overrides
 from svs.fusion.tracker import MODES
-from svs.scenarios import CARLA_ONLY, SCENARIOS, SYNTH_ONLY
-
-
-def _seeds(text):
-    """"3" -> [3]; "1-5" -> [1..5]; "1,4,9" -> [1, 4, 9]."""
-    seeds = []
-    for part in text.split(","):
-        if "-" in part:
-            lo, hi = part.split("-")
-            seeds.extend(range(int(lo), int(hi) + 1))
-        else:
-            seeds.append(int(part))
-    return seeds
+from svs.scenarios import SCENARIOS
 
 
 def _recordings(patterns):
@@ -63,7 +50,7 @@ def build_parser():
     sub = parser.add_subparsers(dest="command", required=True)
 
     run = sub.add_parser("run", help="scenario with the live pipeline; saves a recording for evaluate")
-    run.add_argument("--scenario", choices=[s for s in SCENARIOS if s not in SYNTH_ONLY], default="stop_and_go")
+    run.add_argument("--scenario", choices=SCENARIOS, default="stop_and_go")
     run.add_argument("--seed", type=int, default=None, help="scenario seed (default: SEED from .env)")
     run.add_argument("--seconds", type=float, default=90.0, help="simulated duration")
     run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by ACC")
@@ -74,13 +61,6 @@ def build_parser():
     run.add_argument("--weather", default="ClearNoon", help="carla.WeatherParameters preset (Lab2), e.g. HardRainNoon")
     run.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
     run.add_argument("--video", action="store_true", help="also save the HUD video (demo deliverable)")
-
-    synth = sub.add_parser("synth", help="generate synthetic recordings (no simulator)")
-    synth_names = [s for s in SCENARIOS if s not in CARLA_ONLY]
-    synth.add_argument("--scenarios", nargs="+", choices=synth_names, default=synth_names)
-    synth.add_argument("--seeds", type=_seeds, default=_seeds("1-3"), help='e.g. "1-5" or "1,4,9"')
-    synth.add_argument("--seconds", type=float, default=90.0)
-    synth.add_argument("--out", type=Path, help="default: OUTPUT_DIR/recordings/synthetic")
 
     evaluate = sub.add_parser("evaluate", help="metrics + figures for recordings, all modes")
     evaluate.add_argument("recordings", nargs="+", help=".npz files, directories or globs")
@@ -125,9 +105,6 @@ def main(argv=None):
                              seconds=args.seconds, mode=args.mode, control=args.control,
                              detector_name=args.detector, weather=args.weather,
                              display=not args.no_display, video=args.video)
-        elif args.command == "synth":
-            from svs.apps import synth_app
-            synth_app.run(cfg, args.scenarios, args.seeds, args.seconds, args.out or out / "recordings" / "synthetic")
         elif args.command == "evaluate":
             from svs.apps import evaluate
             evaluate.run(cfg, _recordings(args.recordings), args.out or out / "report", args.modes,

@@ -52,10 +52,8 @@ def markdown_table(summary):
 def run(cfg, paths, out_dir, modes=MODES, plots=True):
     out_dir.mkdir(parents=True, exist_ok=True)
     rows = []
-    sources = set()
     for path in paths:
         recording = Recording.load(path)
-        sources.add(recording.meta.source)
         rec_rows, series = evaluate_recording(recording, cfg, modes)
         rows.extend(rec_rows)
         for row in rec_rows:
@@ -68,11 +66,8 @@ def run(cfg, paths, out_dir, modes=MODES, plots=True):
     write_csv(rows, out_dir / "metrics.csv")
     write_csv(summary, out_dir / "summary.csv")
     table = markdown_table(summary)
-    note = ""
-    if "synthetic" in sources:
-        note = "\n\n> Includes SYNTHETIC recordings: development numbers, not results.\n"
     (out_dir / "summary.md").write_text(
-        f"# Evaluation summary\n\n{len(paths)} recordings: {', '.join(p.stem for p in paths)}\n\n{table}{note}",
+        f"# Evaluation summary\n\n{len(paths)} recordings: {', '.join(p.stem for p in paths)}\n\n{table}\n",
         encoding="utf-8")
     if plots:
         plot_summary(summary, out_dir / "summary.png")
