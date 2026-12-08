@@ -47,11 +47,34 @@ def test_evaluate_on_fake_recording(cfg):
     assert (cfg.output_dir / "report" / "summary.md").exists()
 
 
+def test_calibrate_camera_sigma_scale_is_stable_when_reapplied(tmp_path):
+    """Applying calibration.json and calibrating again must suggest the same scale, not compound it."""
+    from svs.apps import calibrate
+    from svs.config import with_overrides
+    cfg = load_config()
+    path = following_recording(30.0).save(tmp_path / "following.npz")
+    first, _ = calibrate.run(cfg, [path], tmp_path / "cal1")
+    scale = {"fusion.camera_sigma_scale": first["fusion.camera_sigma_scale"]}
+    second, _ = calibrate.run(with_overrides(cfg, scale), [path], tmp_path / "cal2")
+    assert second["fusion.camera_sigma_scale"] == pytest.approx(first["fusion.camera_sigma_scale"], abs=0.01)
+
+
+def test_calibrate_recovers_a_wrong_camera_height(tmp_path):
+    from svs.apps import calibrate
+    recording = following_recording(30.0)
+    recording.meta.camera_mount_height_m = 1.7              # the boxes are drawn from 1.4 m
+    suggest, checks = calibrate.run(load_config(), [recording.save(tmp_path / "high.npz")], tmp_path / "cal")
+    assert suggest["camera_perception.mount_height_m"] == pytest.approx(1.4, abs=0.05)
+    assert any("camera height" in c for c in checks)
+
+
 def test_offline_cli_end_to_end(tmp_path):
-    """evaluate, through the real entrypoint."""
+    """calibrate -> tune -> evaluate --config-file, through the real entrypoint."""
     from svs.__main__ import main
-    following_recording().save(tmp_path / "recs" / "following.npz")
-    assert main(["--set", "warning.on_frames=2", "evaluate", str(tmp_path / "recs"),
+    path = str(following_recording().save(tmp_path / "following.npz"))
+    assert main(["calibrate", path, "--out", str(tmp_path / "cal")]) == 0
+    assert main(["--set", "warning.on_frames=2", "tune", path, "--quick", "--out", str(tmp_path / "tune")]) == 0
+    assert main(["--config-file", str(tmp_path / "cal" / "calibration.json"), "evaluate", path,
                  "--no-plots", "--out", str(tmp_path / "report")]) == 0
     assert "fused" in (tmp_path / "report" / "summary.md").read_text()
     with pytest.raises(SystemExit):

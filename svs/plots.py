@@ -171,3 +171,40 @@ def plot_summary(summary, path):
     fig.savefig(path, dpi=130, facecolor=SURFACE)
     plt.close(fig)
     return path
+
+
+def plot_error_vs_distance(distance, errors_by_sensor, sigma_by_sensor, path, title):
+    """Calibration: measurement error vs true distance, binned mean +- std, reported sigma band."""
+    fig, axes = plt.subplots(1, len(errors_by_sensor), figsize=(5.5 * len(errors_by_sensor), 3.6), squeeze=False)
+    fig.patch.set_facecolor(SURFACE)
+    bins = np.arange(0, 55, 5.0)
+    for ax, (sensor, err) in zip(axes[0], errors_by_sensor.items()):
+        _style(ax)
+        color = COLORS[sensor]
+        ok = ~np.isnan(err) & ~np.isnan(distance)
+        ax.scatter(distance[ok], err[ok], s=4, color=color, alpha=0.3, linewidths=0, label="error per frame")
+        centers, means, stds, sig = [], [], [], []
+        for lo, hi in zip(bins[:-1], bins[1:]):
+            sel = ok & (distance >= lo) & (distance < hi)
+            if sel.sum() >= 5:
+                centers.append((lo + hi) / 2)
+                means.append(np.mean(err[sel]))
+                stds.append(np.std(err[sel]))
+                s = sigma_by_sensor.get(sensor)
+                sig.append(np.nanmedian(s[sel]) if s is not None else np.nan)
+        centers, means, stds, sig = map(np.array, (centers, means, stds, sig))
+        if len(centers):
+            ax.errorbar(centers, means, yerr=stds, color=INK, fmt="o", markersize=4, linewidth=1, capsize=3,
+                        label="bin mean +- std")
+            if not np.all(np.isnan(sig)):
+                ax.fill_between(centers, -sig, sig, color=color, alpha=0.15, linewidth=0, label="reported sigma")
+        ax.axhline(0, color=AXIS, linewidth=0.8)
+        ax.set_xlabel("true gap [m]")
+        ax.set_ylabel("measured - true [m]")
+        ax.set_title(f"{sensor}", fontsize=9, color=INK, loc="left")
+        ax.legend(fontsize=7, frameon=False, labelcolor=INK_2)
+    fig.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    fig.tight_layout()
+    fig.savefig(path, dpi=130, facecolor=SURFACE)
+    plt.close(fig)
+    return path

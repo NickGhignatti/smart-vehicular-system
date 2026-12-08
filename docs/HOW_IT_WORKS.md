@@ -346,6 +346,15 @@ Each timeline from `evaluate` (`outputs/report/<recording>.png`) shows:
 
 `summary.png` / `summary.md` compare the modes across all the recordings.
 
+## Calibration and tuning tools
+
+- **`calibrate`**: from recordings, measures camera bias vs distance, camera height, whether the
+  camera σ is honest, radar bias and noise, the radar velocity sign, and NIS. Writes
+  `calibration.json`.
+- **`tune`**: grid search of σ_a and the warning parameters, scored by
+  `2·false/min + 4·missed fraction + late latency + 0.5·gap RMSE`. Writes `best.json`.
+  Use different recordings to tune and to report.
+
 ## 16. How we know the code works (testing)
 
 Automated tests, no simulator needed (`python -m pytest`):

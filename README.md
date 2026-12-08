@@ -45,6 +45,8 @@ Activate the venv (`.venv\Scripts\activate` on Windows, `source .venv/bin/activa
 |---|---|---|
 | `run` | yes | a scenario with the whole pipeline live (the ACC drives, HUD warning widget); saves a recording |
 | `evaluate` | no | replays recordings in every mode: metrics table + report figures in `outputs/report/` |
+| `calibrate` | no | sensor bias / noise from recordings -> `calibration.json` |
+| `tune` | no | grid search of filter / warning parameters -> `best.json` |
 
 Examples:
 
@@ -54,10 +56,13 @@ python -m svs run --scenario fast_cut_in --seed 2 --mode camera --video
 python -m svs -v run --scenario slow_cut_in --seed 1 --no-display   # -v: position of the car cutting in
 python -m svs evaluate outputs/recordings/carla                     # all recordings in a folder
 python -m svs --set fusion.sigma_accel_mps2=2.5 evaluate "outputs/recordings/carla/slow_jam_*.npz"
+python -m svs calibrate "outputs/recordings/carla/fast_jam_*.npz"
+python -m svs --config-file outputs/calibration/calibration.json evaluate outputs/recordings/carla
 ```
 
 Global options (before the command): `--host`, `--port`, `--town` override `.env`;
-`--set section.field=value` (repeatable) overrides any config value without editing code.
+`--set section.field=value` (repeatable) and `--config-file file.json` (repeatable) override any
+config value without editing code.
 Scenarios, all a stop-and-go queue on a multi-lane road: `slow_jam`, `slow_cut_in` (1-2 m gaps),
 `fast_jam`, `fast_cut_in` (3-5 m gaps). Weather: `--weather HardRainNoon` (any
 `carla.WeatherParameters` preset). The display window is on by default; `q` quits.
@@ -131,6 +136,7 @@ svs/
   pipeline.py          per-frame chain shared by live runs and replays
   scenarios.py         the queue scenarios and the IDM driver of the traffic cars
   evaluation.py        metrics: accuracy, noise, false / missed warnings, latency
+  calibration.py       robust statistics for sensor calibration
   plots.py, hud.py     report figures, live warning widget
   sim/                 CARLA plumbing: session, spawning, sensors, traffic, ground truth
   perception/          camera (geometry, detector, lead selection, tracker, cut-in watch), radar (+ noise model)
@@ -139,6 +145,7 @@ svs/
   control/             ACC gap controller, speed controller for the traffic cars
   data/                recording format (.npz)
   apps/                one module per CLI command
+config/                tuned JSON overrides (calibration.json, best.json)
 docs/                  HOW_IT_WORKS.md
 report/                Quarkdown report
 tests/                 offline tests (pytest), fake CARLA
