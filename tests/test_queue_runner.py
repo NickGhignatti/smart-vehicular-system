@@ -72,7 +72,7 @@ def test_queue_fills_the_lanes_without_collisions(cfg, frames, scenario):
 
 
 # shortcut: slow_cut_in still ends in a side contact (front-sensor blind spot), assert no contact once fixed
-@pytest.mark.parametrize("scenario,seed", [("slow_cut_in", 1), ("fast_cut_in", 2)])
+@pytest.mark.parametrize("scenario,seed", [(s, n) for s in ("slow_cut_in", "fast_cut_in") for n in range(1, 6)])
 def test_cut_in_takes_a_car_from_the_adjacent_queue(cfg, frames, caplog, scenario, seed):
     caplog.set_level("INFO")
     run(cfg, scenario, seed, 90.0)     # the plan depends on the duration

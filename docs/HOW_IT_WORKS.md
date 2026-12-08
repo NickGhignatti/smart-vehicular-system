@@ -298,8 +298,9 @@ by our controller.
 - **fast_cut_in**: the cutter starts with its rear ≥ 3 m ahead of our bumper
   (`FAST_CUT_IN_VISIBLE_M`), so the camera sees it as it crosses the line.
 
-In both cut-ins the car waits, from its planned start, for a moving gap it fits in (skipped after
-45 s), then steers into the ego lane by geometry (`LaneKeeper.follow`: on Town06 two neighbouring
+In both cut-ins the front car of the adjacent queue is the cutter. From its planned start it stops
+following the queue and holds beside the ego (rear level with our bumper when slow, 3.5 m ahead when
+fast) until a moving gap it fits in opens (skipped after 45 s), then steers into the ego lane by geometry (`LaneKeeper.follow`: on Town06 two neighbouring
 lanes can have lane ids of opposite sign). The recording stores the real event window.
 
 Ground truth in CARLA follows the **lane centre line from the map** (through curves and junctions,
@@ -370,7 +371,8 @@ Automated tests, no simulator needed (`python -m pytest`):
 
 ## 17. Limitations (say them before you are asked)
 
-- `slow_cut_in` ends in a side contact (front-sensor blind spot, section 12).
+- Some cut-ins end in a light side contact: the queue stops with the cutter halfway across the line,
+  beside the ego, where the front sensors do not see it (section 12).
 - Sensor degradation is simulated (CARLA has none); its parameters are a modelling choice.
 - One target (the lead); no multi-object tracking. A closer object replaces the lead through
   the re-initialization rules, not through a second track.

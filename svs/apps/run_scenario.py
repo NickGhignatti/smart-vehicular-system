@@ -53,6 +53,8 @@ SLOW_CUT_IN_CLEARANCE_M, FAST_CUT_IN_CLEARANCE_M = 0.5, 1.0
 # fast_cut_in: the cutter's rear starts this far ahead of our bumper, so the 60 deg camera sees its corner
 # as soon as it crosses the lane line (closer, it is beside the ego: front-sensor blind spot).
 FAST_CUT_IN_VISIBLE_M = 3.0
+# While waiting, the cutter holds its rear this far ahead of our bumper (m), at this speed gain (1/s).
+SLOW_CUT_IN_HOLD_M, FAST_CUT_IN_HOLD_M, CUT_IN_HOLD_GAIN = 0.0, 3.5, 0.8
 TRUTH_HORIZON_M = 100.0      # how far ahead along the lane the ground truth looks for the lead
 TRAFFIC_MODELS = ("vehicle.audi.a2", "vehicle.nissan.micra", "vehicle.toyota.prius")
 
@@ -196,8 +198,11 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                     seen = lead_truth(car.actor, ahead)
                     car.drive_accel(dt, car_driver.accel(speed_mps(car.actor), seen.gap_m, seen.lead_speed_mps))
                 for car, car_driver in traffic:
-                    if car_driver is None:      # front of the adjacent queue: the lead profile, a bit slower
-                        car.drive(dt, ADJACENT_SPEED_FACTOR * float(plan.lead_speed[step]))
+                    if car_driver is None:      # front of the adjacent queue
+                        if cut_in_start is not None and t >= cut_in_start:      # the cutter, waiting for its gap
+                            car.drive(dt, _hold_beside_speed(scenario, ego, car))
+                        else:
+                            car.drive(dt, ADJACENT_SPEED_FACTOR * float(plan.lead_speed[step]))
                     else:
                         ahead = _car_ahead(car.actor, [ego, *vehicles])
                         car.drive_accel(dt, car_driver.accel(speed_mps(car.actor), ahead.gap_m if ahead else None,
@@ -325,45 +330,43 @@ def _cut_in_gap(truth, ego_v):
     return truth.gap_m
 
 
+def _hold_beside_speed(scenario, ego, car):
+    """Speed that keeps the car's rear at the scenario's hold distance from our bumper."""
+    hold = SLOW_CUT_IN_HOLD_M if scenario in SLOW_SCENARIOS else FAST_CUT_IN_HOLD_M
+    return max(0.0, speed_mps(ego) + CUT_IN_HOLD_GAIN * (hold - lead_truth(ego, car.actor).gap_m))
+
+
 def _start_cut_in(carla_map, scenario, ego, traffic, truth, ego_v):
-    """The adjacent-queue car that now changes into our lane, or None if no car fits."""
+    """The front adjacent car, now changing into our lane, or None while it does not fit."""
     gap = _cut_in_gap(truth, ego_v)
-    if gap is None:
+    car = next((car for car, driver in traffic if driver is None), None)
+    if gap is None or car is None or not _fits(ego, car, gap, scenario in SLOW_SCENARIOS, truth.lead_speed_mps):
         return None
-    car = _pick_cutter(ego, traffic, gap, scenario in SLOW_SCENARIOS, truth.lead_speed_mps)
-    if car is not None:
-        car.lane.follow = LaneKeeper(carla_map, ego)       # steer into our lane: the cut-in
-        car.lane.lane_id = car.lane.follow.lane_id
+    car.lane.follow = LaneKeeper(carla_map, ego)       # steer into our lane: the cut-in
+    car.lane.lane_id = car.lane.follow.lane_id
     return car
 
 
-def _pick_cutter(ego, traffic, gap, slow, lead_v):
-    """The adjacent car that fits in the ego gap once in our lane, nearest to the middle of it.
+def _fits(ego, car, gap, slow, lead_v):
+    """True if the adjacent car fits in the ego gap once in our lane.
 
     slow: it may start half alongside the ego (front-sensor blind spot); fast: it starts visible.
     """
+    rel = lead_truth(ego, car.actor)
+    if not 2.0 < abs(rel.lateral_m) < 5.0:              # the lane right next to the ego
+        return False
     clearance_m = SLOW_CUT_IN_CLEARANCE_M if slow else FAST_CUT_IN_CLEARANCE_M
-    best, best_err, ego_v = None, math.inf, speed_mps(ego)
-    for car, _ in traffic:
-        rel = lead_truth(ego, car.actor)
-        length = 2.0 * car.actor.bounding_box.extent.x
-        if not 2.0 < abs(rel.lateral_m) < 5.0:              # the lane right next to the ego
-            continue
-        ahead = rel.gap_m + (speed_mps(car.actor) - ego_v) * CUT_IN_LANE_ENTRY_S   # once in our lane
-        if slow:
-            room, front, rear_min = gap, ahead, -0.5 * length
-        else:
-            # It must fit now, and its front must clear the lead, which moves on: count only ~1 s of it,
-            # in stop-and-go the lead does not keep its speed for the whole merge.
-            room = gap + max(0.0, lead_v - speed_mps(car.actor)) * 1.0
-            front, rear_min = rel.gap_m, FAST_CUT_IN_VISIBLE_M
-        # ahead < clearance: too slow, the ego would reach it while it changes lane.
-        if rel.gap_m < rear_min or ahead < clearance_m or front + length > room - clearance_m:
-            continue
-        err = abs(ahead + 0.5 * length - 0.5 * gap)
-        if err < best_err:
-            best, best_err = car, err
-    return best
+    length = 2.0 * car.actor.bounding_box.extent.x
+    ahead = rel.gap_m + (speed_mps(car.actor) - speed_mps(ego)) * CUT_IN_LANE_ENTRY_S   # once in our lane
+    if slow:
+        room, front, rear_min = gap, ahead, -0.5 * length
+    else:
+        # It must fit now, and its front must clear the lead, which moves on: count only ~1 s of it,
+        # in stop-and-go the lead does not keep its speed for the whole merge.
+        room = gap + max(0.0, lead_v - speed_mps(car.actor)) * 1.0
+        front, rear_min = rel.gap_m, FAST_CUT_IN_VISIBLE_M
+    # ahead < clearance: too slow, the ego would reach it while it changes lane.
+    return rel.gap_m >= rear_min and ahead >= clearance_m and front + length <= room - clearance_m
 
 
 def _car_ahead(car, pool, radius_m=40.0):
