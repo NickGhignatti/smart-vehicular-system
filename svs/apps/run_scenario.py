@@ -3,12 +3,10 @@
 Every frame: sensors -> clean boxes + radar points -> FrameData (saved) -> Pipeline.step
 -> HUD widget. Vehicles:
 - lead: follows the scenario speed profile (svs.scenarios), lane keeping;
-- ego, --control warn: the scripted IDM driver (with distraction windows) drives, and the
-  pipeline only warns; this is the recording to `evaluate` (all modes are compared on it);
-- ego, --control acc: the GapController drives using the --mode estimate (closed loop);
+- ego: the GapController drives using the --mode estimate (closed loop);
 - overtake / cut-in cars when the scenario has those events.
 A safety brake on the ground-truth gap (< 1 m) prevents crashes from ruining a run; it is
-logged, and should never trigger in warn runs. A collision sensor on the ego records real
+logged, and should never trigger. A collision sensor on the ego records real
 contacts. Scripted vehicles slow down before bends (LaneKeeper.curve_speed).
 
 Ground truth follows the ego lane through curves and junctions (centre line ahead from the
@@ -30,13 +28,12 @@ import cv2
 import numpy as np
 
 from svs.apps.common import bumper_offset, camera_height_above_road, open_video_writer, settle
-from svs.control.acc import WarningAssist
 from svs.control.speed import AccelToSpeed, SpeedController
 from svs.data.recording import FrameData, Recording, RecordingMeta
 from svs.hud import draw_warning_hud
 from svs.perception.detector import InstanceSegmentationDetector, YoloDetector
 from svs.pipeline import Pipeline
-from svs.scenarios import (HIGHWAY_ADJACENT_SLOTS, NEIGHBOR_OFFSETS_M, QUEUE_SCENARIOS, SLOW_SCENARIOS, NEIGHBOR_SPEED_FACTOR, DriverModel, DriverParams, approach_accel,
+from svs.scenarios import (HIGHWAY_ADJACENT_SLOTS, NEIGHBOR_OFFSETS_M, QUEUE_SCENARIOS, SLOW_SCENARIOS, NEIGHBOR_SPEED_FACTOR, DriverModel, DriverParams,
                            follower_driver,
                             make_scenario)
 from svs.sim.ground_truth import lead_truth, nearest_lead_truth, speed_mps
@@ -91,7 +88,7 @@ def _weather(name):
     return preset
 
 
-def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", control="warn",
+def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused",
         detector_name=None, weather="ClearNoon", display=True, video=False):
     pcfg = cfg.camera_perception
     if detector_name:
@@ -101,7 +98,7 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
     plan = make_scenario(scenario, seed, seconds, dt)
     rng = np.random.default_rng(seed)
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    out = cfg.output_dir / "recordings" / "carla" / f"{scenario}_{seed}_{control}_{stamp}.npz"
+    out = cfg.output_dir / "recordings" / "carla" / f"{scenario}_{seed}_{stamp}.npz"
     recording = None
     writer = None
 
@@ -122,14 +119,7 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                      for i, car in enumerate(column) if i > 0]
         neighbors = _spawn_neighbors(world, carla_map, plan, start_wp, sim, vehicles, rng)
         traffic = _spawn_highway_traffic(world, carla_map, plan, start_wp, sim, vehicles, rng, plan.initial_gap_m + 4.5)
-        assist = WarningAssist(cfg.control)
         ego_lane = LaneKeeper(carla_map, ego)
-        ego_speed_ctrl = SpeedController()
-        ego_reference = AccelToSpeed(v0)
-        driver = DriverModel(plan)
-        if scenario == "approach":
-            lead.apply_control(carla.VehicleControl(brake=1.0, hand_brake=True))
-
         # Sensors: RGB (+ aligned instance segmentation) camera and radar.
         sync = SensorSync(timeout=cfg.sensor_timeout)
         rgb_camera = sim.track(spawn_camera(world, ego, cfg.camera))
@@ -150,12 +140,12 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
             camera_bumper_offset_m=bumper_offset(ego, cfg.camera.x),
             radar_bumper_offset_m=bumper_offset(ego, cfg.radar.x),
             detector=pcfg.detector, events=[e.as_list() for e in plan.events], replay_events=True,
-            notes=f"map={carla_map.name} weather={weather} control={control} mode={mode} "
+            notes=f"map={carla_map.name} weather={weather} mode={mode} "
                   f"carla={sim.client.get_server_version()}")
         log.info("Camera %.2f m above road; bumper offsets camera %.2f m, radar %.2f m",
                  meta.camera_mount_height_m, meta.camera_bumper_offset_m, meta.radar_bumper_offset_m)
         recording = Recording(meta)
-        pipeline = Pipeline(cfg, meta, mode, seed=seed, with_control=control == "acc")
+        pipeline = Pipeline(cfg, meta, mode, seed=seed)
         if video:
             writer = open_video_writer(out.with_suffix(".mp4"), 1.0 / dt, cfg.camera.width, cfg.camera.height)
 
@@ -165,8 +155,6 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                                     DriverParams(time_gap=0.5, min_gap=1.0, max_accel=1.0, comfort_decel=1.5)
                                     if plan.name in QUEUE_SCENARIOS else None)
         safety_brakes = 0
-        accel_log = []          # (commanded, actual) in --control acc, to check the pedal mapping
-        previous_v = speed_mps(ego)
         previous_yaw = ego.get_transform().rotation.yaw
         contacts = 0
         log_every = int(round(1.0 / dt))
@@ -186,14 +174,8 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                     route = lane_route(start, TRUTH_HORIZON_M + 5.0, lane_id=ego_lane.lane_id)
                     half = 0.5 * getattr(lane_wp, "lane_width", 3.5)
                     truth = nearest_lead_truth(ego, vehicles, half, route_xy=route)
-                    driver_view = truth
-                    cutter = others.get("cut_in")
-                    if cutter is not None:      # indicator on: the driver lets it in as soon as it is ahead
-                        merging = lead_truth(ego, cutter.actor)
-                        if merging.gap_m > -1.0 and (driver_view is None or merging.gap_m < driver_view.gap_m):
-                            driver_view = merging
                 else:
-                    truth = driver_view = nearest_lead_truth(ego, vehicles)
+                    truth = nearest_lead_truth(ego, vehicles)
                 collided = collisions.since(frame, t)
                 contacts += collided
 
@@ -217,8 +199,7 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                 result = pipeline.step(frame_data, dt)
 
                 # --- scripted traffic ---
-                if scenario != "approach":      # the parked lead keeps its hand brake
-                    lead_driver.drive(dt, float(plan.lead_speed[step]))
+                lead_driver.drive(dt, float(plan.lead_speed[step]))
                 for (car, car_driver), ahead in zip(followers, column):      # column[k] is in front of followers[k]
                     seen = lead_truth(car.actor, ahead)
                     car.drive_accel(dt, car_driver.accel(t, speed_mps(car.actor), seen.gap_m, seen.lead_speed_mps))
@@ -246,20 +227,7 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                                                                 own.lead_speed_mps if ahead else 0.0))
 
                 # --- ego ---
-                if control == "acc":
-                    cmd = result.command
-                    throttle, brake = cmd.throttle, cmd.brake
-                    if cmd.reason in ("cruise", "brake") and ego_v > 1.0:
-                        accel_log.append((cmd.accel_mps2, (ego_v - previous_v) / dt))
-                else:
-                    gap = driver_view.gap_m if driver_view else None          # what the scripted driver reacts to
-                    lead_v = driver_view.lead_speed_mps if driver_view else 0.0
-                    accel = approach_accel(gap, ego_v) if scenario == "approach" else driver.accel(t, ego_v, gap, lead_v)
-                    target = min(ego_reference.step(dt, accel, ego_v), ego_lane.curve_speed())
-                    throttle, brake = ego_speed_ctrl.step(dt, ego_v, target)
-                    if control == "assist":
-                        throttle, brake = assist.step(dt, result.warning.active, throttle, brake)
-                previous_v = ego_v
+                throttle, brake = result.command.throttle, result.command.brake
                 if truth is not None and truth.gap_m < SAFETY_GAP_M and ego_v > 0.1:
                     throttle, brake = 0.0, 1.0
                     safety_brakes += 1
@@ -286,9 +254,6 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
                              " (radar only)" if e.radar_only else "", "  WARNING" if result.warning.active else "")
                 if (display or writer is not None) and data.get("rgb") is not None:
                     hud = draw_warning_hud(image_to_bgr(data["rgb"]), result, mode, cfg.warning, truth)
-                    if control == "assist" and assist.accel < 0:
-                        cv2.putText(hud, f"ASSIST: braking {assist.accel:+.1f} m/s2", (16, hud.shape[0] - 16),
-                                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
                     if writer is not None:
                         writer.write(hud)
                     if display:
@@ -310,10 +275,6 @@ def run(cfg, scenario="stop_and_go", seed=42, seconds=90.0, mode="fused", contro
             if contacts:
                 log.warning("Collision sensor fired on %d frames (%s)", contacts,
                             ", ".join(f"{name}: {n}" for name, n in collisions.per_actor.items()))
-            if accel_log:
-                pedal_mapping_report(np.array(accel_log), cfg.control)
-            if control == "assist":
-                log.info("Assist active on %d frames (%.1f s)", assist.active_frames, assist.active_frames * dt)
     return out
 
 
@@ -361,24 +322,6 @@ def _impact(event):
     lon, lat = imp.x * fwd.x + imp.y * fwd.y, imp.x * right.x + imp.y * right.y
     kind = "front/rear" if abs(lon) >= abs(lat) else ("side (from the left)" if lat < 0 else "side (from the right)")
     return f", {kind} impact, impulse {math.hypot(lon, lat):.0f} N*s"
-
-
-def pedal_mapping_report(log_array, ccfg, lag_frames=6):
-    """Compare commanded vs actual acceleration and suggest pedal gains (ControlConfig TUNE values).
-
-    The actual acceleration lags the command (powertrain / brake build-up), so it is compared
-    with the command lag_frames earlier. Ratio < 1: the car responds less than asked -> raise the gain.
-    """
-    cmd, actual = log_array[:-lag_frames, 0], log_array[lag_frames:, 1]
-    lines = []
-    for name, sel, key in (("accelerating", cmd > 0.3, "throttle_per_mps2"), ("braking", cmd < -0.5, "brake_per_mps2")):
-        if sel.sum() < 20:
-            lines.append(f"{name}: not enough samples")
-            continue
-        ratio = float(np.median(actual[sel] / cmd[sel]))
-        current = getattr(ccfg, key)
-        lines.append(f"{name}: actual/commanded = {ratio:.2f} -> suggest --set control.{key}={current / max(ratio, 0.1):.3f}")
-    log.info("Pedal mapping check (%d samples): %s", len(log_array), "; ".join(lines))
 
 
 def _spawn_neighbors(world, carla_map, plan, start_wp, sim, vehicles, rng):

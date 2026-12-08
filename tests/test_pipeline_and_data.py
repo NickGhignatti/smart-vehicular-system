@@ -14,7 +14,7 @@ from svs.perception.occlusion import apply_camera_events
 from svs.perception.radar import extract_radar_measurements
 from svs.perception.radar_noise import RadarDegrader
 from svs.pipeline import Pipeline, replay
-from svs.scenarios import DriverModel, approach_accel, make_scenario
+from svs.scenarios import make_scenario
 from svs.sim.ground_truth import LeadTruth
 from tests.synthetic import following_recording
 
@@ -114,36 +114,10 @@ def test_scenarios_are_deterministic_and_plausible():
     assert np.array_equal(a.lead_speed, b.lead_speed) and a.events == b.events
     assert a.lead_speed.min() == 0.0 and 6.0 < a.lead_speed.max() <= 8.3
     assert np.max(np.abs(np.diff(a.lead_speed))) / a.dt <= 3.5 + 1e-9      # bounded accelerations
-    assert a.events_of("distraction")
     assert make_scenario("occlusion", 7).events_of("camera_occlusion") or make_scenario("occlusion", 7).events_of("partial_occlusion")
     assert make_scenario("cut_in", 7).events_of("cut_in")
-    assert not make_scenario("approach", 7).lead_speed.any()
     with pytest.raises(ValueError):
         make_scenario("highway", 1)
-
-
-def test_driver_keeps_distance_and_distraction_delays_reaction():
-    plan = make_scenario("stop_and_go", 2)
-    attentive = DriverModel(dataclasses.replace(plan, events=[]))
-    distracted = DriverModel(dataclasses.replace(plan, events=[e for e in plan.events if e.kind == "distraction"]))
-    t = plan.events_of("distraction")[0].t_start + 0.5
-    # Lead stopped 15 m ahead, ego at 8 m/s: attentive brakes, distracted does not (TTC ~1.9 s > wake-up).
-    for _ in range(20):
-        a_att = attentive.accel(t, 8.0, 15.0, 0.0)
-        a_dis = distracted.accel(t, 8.0, 15.0, 0.0)
-    assert a_att < -2.0 and a_dis >= -0.1
-    for _ in range(20):
-        a_dis = distracted.accel(t, 8.0, 6.0, 0.0)           # TTC 0.75 s: wakes up
-    assert a_dis < -5.0
-
-
-def test_approach_driver_stops_at_the_mark():
-    gap, v = 50.0, 0.0
-    for _ in range(int(60 / 0.05)):
-        a = approach_accel(gap, v)
-        v = max(0.0, v + a * 0.05)
-        gap -= v * 0.05
-    assert v < 0.05 and 4.0 < gap < 6.0
 
 
 def test_speed_controller_and_reference():
@@ -183,8 +157,8 @@ def test_all_modes_see_identical_measurements(following):
     assert replay(rec, CFG, "fused")[-1].estimate == runs["fused"][-1].estimate   # deterministic
 
 
-def test_pipeline_with_control_outputs_commands(following):
-    p = Pipeline(CFG, following.meta, "fused", seed=1, with_control=True)
+def test_pipeline_outputs_commands(following):
+    p = Pipeline(CFG, following.meta, "fused", seed=1)
     results = [p.step(f) for f in following.frames[:100]]
     assert all(r.command is not None for r in results)
     assert any(r.estimate.confirmed for r in results)
@@ -192,7 +166,7 @@ def test_pipeline_with_control_outputs_commands(following):
 
 def test_hud_draws_on_any_step(following):
     from svs.hud import draw_warning_hud
-    p = Pipeline(CFG, following.meta, "fused", seed=1, with_control=True)
+    p = Pipeline(CFG, following.meta, "fused", seed=1)
     for f in following.frames[:30]:
         img = np.zeros((360, 640, 3), np.uint8)
         draw_warning_hud(img, p.step(f), "fused", CFG.warning, f.truth)

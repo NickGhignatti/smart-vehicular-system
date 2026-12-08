@@ -223,7 +223,7 @@ class ControlConfig:
     emergency_ttc_s: float = 1.2
     max_jerk_mps3: float = 2.5
     # Acceleration -> pedals mapping for CARLA vehicles.
-    # TUNE: `python -m svs run --control acc` and compare commanded vs actual acceleration.
+    # TUNE: compare commanded vs actual acceleration in a run.
     throttle_per_mps2: float = 0.12    # from the run's pedal-mapping check on slow_jam (was 0.25: 2x too strong)
     throttle_bias: float = 0.15        # throttle needed to hold speed (rolling resistance)...
     throttle_per_mps: float = 0.025    # ...plus this per m/s (CARLA: 0.16 at 5 km/h, 0.49 at 50 km/h)

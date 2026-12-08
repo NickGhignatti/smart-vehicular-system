@@ -3,15 +3,10 @@
 
 A scenario fixes, for a given seed:
 - the lead speed profile over time (stop-and-go cycles, a parked lead, ...);
-- the ego driver: an IDM car-following driver with scripted "distraction" windows during
-  which it does not react. Those windows create the genuinely critical situations that a
-  warning *should* flag; outside them the driver keeps a safe distance and any warning is
-  a false warning;
 - scripted events: camera occlusion, an adjacent car overtaking, a cut-in.
 
 Scenarios:
-    approach     parked lead, ego drives towards it and stops (sensor calibration)
-    stop_and_go  lead cycles 0 -> ~30 km/h -> 0, ego follows (main study)
+    stop_and_go  lead cycles 0 -> ~30 km/h -> 0, ego follows
     occlusion    stop_and_go + camera occlusions and an adjacent car passing by
     cut_in       stop_and_go + a car cutting in between ego and lead
 
@@ -57,7 +52,7 @@ SLOW_SCENARIOS = ("slow_jam", "slow_cut_in")
 FAST_SCENARIOS = ("fast_jam", "fast_cut_in")
 QUEUE_SCENARIOS = SLOW_SCENARIOS + FAST_SCENARIOS     # leader crawls in bursts (_crawl_profile)
 HIGHWAY_SCENARIOS = ("highway_jam", "highway_cut_in") + QUEUE_SCENARIOS
-SCENARIOS = ("approach", "stop_and_go", "occlusion", "cut_in") + JAM_SCENARIOS + HIGHWAY_SCENARIOS
+SCENARIOS = ("stop_and_go", "occlusion", "cut_in") + JAM_SCENARIOS + HIGHWAY_SCENARIOS
 # Kept small on purpose: with ~32 cars a 90 s run took ~400 s; 7 cars still give a stop-and-go queue.
 HIGHWAY_AHEAD = 2                # cars ahead of the ego in a highway scenario, leader included
 HIGHWAY_BEHIND = 1
@@ -81,7 +76,7 @@ NEIGHBOR_OFFSETS_M = (-12.0, 6.0, 24.0)  # along the lane, relative to the ego s
 class Event:
     t_start: float
     t_end: float
-    kind: str          # "distraction", "camera_occlusion", "partial_occlusion", "overtake", "cut_in"
+    kind: str          # "camera_occlusion", "partial_occlusion", "overtake", "cut_in"
     value: float = 0.0  # kind-specific (e.g. occluded fraction)
 
     def active(self, t):
@@ -161,24 +156,12 @@ def _crawl_profile(n, dt, rng, accel=CRAWL_ACCEL_MPS2, move_m=CRAWL_MOVE_M):
     return speed
 
 
-def _distractions(duration, rng, first=8.0, every=(14.0, 22.0), length=(2.0, 3.5)):
-    events, t = [], first + rng.uniform(0.0, 4.0)
-    while t < duration - 5.0:
-        d = rng.uniform(*length)
-        events.append(Event(t, t + d, "distraction"))
-        t += d + rng.uniform(*every)
-    return events
-
-
 def make_scenario(name, seed, duration_s=90.0, dt=0.05):
     if name not in SCENARIOS:
         raise ValueError(f"Unknown scenario {name!r}; choose from {SCENARIOS}")
     rng = np.random.default_rng(seed)
     n = int(round(duration_s / dt))
 
-    if name == "approach":
-        return ScenarioPlan(name, seed, duration_s, dt, np.zeros(n), initial_gap_m=50.0,
-                            ego_initial_speed_mps=0.0)
     highway = name in HIGHWAY_SCENARIOS
     jam = name in JAM_SCENARIOS or highway
     if name == "phantom_jam":
@@ -193,7 +176,6 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
         low, high = (10.0, 13.0) if name == "jam_cut_in" else (4.0, 7.0) if jam else (10.0, 15.0)   # a cut-in needs room
         gap, v0 = float(rng.uniform(low, high)), 0.0
     plan = ScenarioPlan(name, seed, duration_s, dt, profile, initial_gap_m=gap, ego_initial_speed_mps=v0,
-                        events=_distractions(duration_s, rng),
                         n_ahead=HIGHWAY_AHEAD if highway else JAM_CARS if jam else 1,
                         neighbor_cars=3 if name == "jam_neighbors" else 0,
                         n_behind=HIGHWAY_BEHIND if highway else 0, adjacent_columns=highway)
@@ -215,7 +197,7 @@ def make_scenario(name, seed, duration_s=90.0, dt=0.05):
     return plan
 
 
-# --- ego driver -------------------------------------------------------------------------
+# --- traffic driver -------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class DriverParams:
@@ -227,26 +209,24 @@ class DriverParams:
     comfort_decel: float = 2.0
     max_decel: float = 7.0
     reaction_s: float = 0.4
-    # A distracted driver still notices when the lead is about to be hit (late reaction).
-    wake_up_ttc_s: float = 1.2
     # Standing in a queue, wait until the gap ahead has opened this much over min_gap before moving off.
     # Without it, at 1-2 m gaps the IDM accel hovers around 0 and the car lurches on and off (slow_jam).
     start_gap_m: float = 0.0
 
 
-# slow_jam ego: bumper to bumper, gentle pedals (followers get similar seeded values).
+# slow_jam: bumper to bumper, gentle pedals.
 CRAWL_DRIVER = DriverParams(time_gap=1.0, min_gap=1.5, max_accel=0.6, comfort_decel=1.0, start_gap_m=1.0)
 FAST_DRIVER = DriverParams(time_gap=1.2, min_gap=4.0, max_accel=0.8, comfort_decel=1.2, start_gap_m=1.5)
 
 
 class DriverModel:
-    """IDM driver; during "distraction" events it keeps its speed until the TTC gets very small."""
+    """IDM driver of a traffic car."""
 
     def __init__(self, plan, params=None, car_index=None):
         self.plan = plan
         self.p = params or (CRAWL_DRIVER if plan.name in SLOW_SCENARIOS
                             else FAST_DRIVER if plan.name in FAST_SCENARIOS else DriverParams())
-        self.car_index = car_index      # position in the jam column; None for the ego and loose cars
+        self.car_index = car_index      # position in the jam column; None for loose cars
         self._delay = max(1, int(round(self.p.reaction_s / plan.dt)))
         self._seen = []
 
@@ -265,12 +245,6 @@ class DriverModel:
             return free
         if ego_speed < 0.1 and gap - p.min_gap < p.start_gap_m:
             return -p.comfort_decel             # stopped: keep the foot on the brake until there is room
-        if self.plan.event_active("distraction", t):
-            closing = ego_speed - lead_speed
-            if closing <= 0.1 or gap / closing > p.wake_up_ttc_s:
-                if gap <= p.min_gap and ego_speed <= 0.5:
-                    return -p.comfort_decel     # even distracted, nobody creeps into the car ahead
-                return min(free, 0.0) if ego_speed > 0.5 else free * 0.3
         dv = ego_speed - lead_speed
         s_star = p.min_gap + max(0.0, ego_speed * p.time_gap + ego_speed * dv / (2 * math.sqrt(p.max_accel * p.comfort_decel)))
         a = p.max_accel * (1.0 - (ego_speed / p.desired_speed) ** 4 - (s_star / max(gap, 0.5)) ** 2)
@@ -293,19 +267,6 @@ def follower_params(plan, i):
 
 
 def follower_driver(plan, i):
-    """Driver of jam car i: never distracted, only reacts to its own phantom brake."""
+    """Driver of jam car i: only reacts to its own phantom brake."""
     own = [e for e in plan.events if e.kind == "phantom_brake"]
     return DriverModel(dataclasses.replace(plan, events=own), follower_params(plan, i), car_index=i)
-
-
-def approach_accel(gap_m, ego_speed_mps, cruise_mps=15 / 3.6, stop_gap_m=5.0, max_decel=2.5):
-    """Calibration driver: cruise slowly towards the parked lead and stop smoothly at stop_gap_m."""
-    if gap_m is None:
-        return 0.5
-    remaining = gap_m - stop_gap_m
-    if remaining <= 0.2:
-        return -max_decel if ego_speed_mps > 0.05 else 0.0
-    needed = ego_speed_mps ** 2 / (2.0 * remaining)        # constant decel that stops on the mark
-    if needed > 0.8:
-        return -min(needed, max_decel)
-    return float(np.clip(0.5 * (cruise_mps - ego_speed_mps), -1.0, 1.0))

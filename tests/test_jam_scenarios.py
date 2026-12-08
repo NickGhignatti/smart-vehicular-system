@@ -46,7 +46,7 @@ def test_jam_scenarios_describe_a_column():
 
 
 def test_single_lead_scenarios_are_unchanged():
-    for name in ("approach", "stop_and_go", "occlusion", "cut_in"):
+    for name in ("stop_and_go", "occlusion", "cut_in"):
         plan = make_scenario(name, 5)
         assert plan.n_ahead == 1 and plan.neighbor_cars == 0 and not plan.events_of("phantom_brake")
     assert not make_scenario("jam_queue", 5).events_of("phantom_brake")

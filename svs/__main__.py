@@ -1,7 +1,7 @@
 """Command-line entrypoint: `python -m svs <command>`.
 
 Simulator commands (need a CARLA server):
-  run         a scenario with the full pipeline live: HUD, warning, optional ACC; saves a recording
+  run         a scenario with the full pipeline live: HUD, warning, ACC drives the ego; saves a recording
 
 Offline commands (no simulator):
   evaluate    replay recordings in every mode: metrics table + report figures
@@ -53,10 +53,7 @@ def build_parser():
     run.add_argument("--scenario", choices=SCENARIOS, default="stop_and_go")
     run.add_argument("--seed", type=int, default=None, help="scenario seed (default: SEED from .env)")
     run.add_argument("--seconds", type=float, default=90.0, help="simulated duration")
-    run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by ACC")
-    run.add_argument("--control", choices=("warn", "assist", "acc"), default="warn",
-                     help="warn: a scripted driver drives the ego; assist: as warn, but on a warning the system "
-                          "releases the throttle and brakes gently; acc: the gap controller drives it")
+    run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by the controller")
     run.add_argument("--detector", choices=("instance", "yolo"), help="override CameraPerceptionConfig.detector")
     run.add_argument("--weather", default="ClearNoon", help="carla.WeatherParameters preset (Lab2), e.g. HardRainNoon")
     run.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
@@ -102,7 +99,7 @@ def main(argv=None):
         if args.command == "run":
             from svs.apps import run_scenario
             run_scenario.run(cfg, scenario=args.scenario, seed=cfg.seed if args.seed is None else args.seed,
-                             seconds=args.seconds, mode=args.mode, control=args.control,
+                             seconds=args.seconds, mode=args.mode,
                              detector_name=args.detector, weather=args.weather,
                              display=not args.no_display, video=args.video)
         elif args.command == "evaluate":

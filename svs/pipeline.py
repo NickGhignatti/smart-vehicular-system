@@ -49,14 +49,14 @@ class StepResult:
     radar_gap: Optional[GapMeasurement]
     estimate: TrackEstimate
     warning: WarningState
-    command: Optional[ControlCommand]
+    command: ControlCommand
     detections: list                         # boxes after the noise model (for drawing)
     curvature: float = 0.0                   # predicted-path curvature used by the corridors
     cut_in: bool = False                     # letting a car in from the side (svs.perception.cut_in)
 
 
 class Pipeline:
-    def __init__(self, cfg, meta, mode="fused", seed=0, with_control=False):
+    def __init__(self, cfg, meta, mode="fused", seed=0):
         """
         cfg: AppConfig; meta: RecordingMeta (camera geometry and sensor offsets of the run);
         mode: one of svs.fusion.tracker.MODES; seed: noise seed (use the same for every mode).
@@ -79,7 +79,7 @@ class Pipeline:
         self.radar_degrader = RadarDegrader(cfg.radar_perception, rng_radar)
         self.estimator = make_estimator(mode, cfg.fusion)
         self.warning = ForwardCollisionWarning(cfg.warning)
-        self.controller = GapController(cfg.control) if with_control else None
+        self.controller = GapController(cfg.control)
         self._previous_speed = None
 
     def step(self, frame, dt=None):
@@ -104,11 +104,9 @@ class Pipeline:
         self._previous_speed = frame.ego_speed_mps
         estimate = self.estimator.step(dt, camera=camera_gap, radar=radar_gap, ego_accel=ego_accel)
         warning = self.warning.step(dt, estimate, frame.ego_speed_mps)
-        command = None
-        if self.controller:
-            neighbours = [m for m in adjacent_lane_objects(points, curvature=curvature)
-                          if vehicle_like(m, cfg.radar_perception)] if len(points) else []
-            command = self.controller.step(dt, estimate, frame.ego_speed_mps, neighbours, cut_in)
+        neighbours = [m for m in adjacent_lane_objects(points, curvature=curvature)
+                      if vehicle_like(m, cfg.radar_perception)] if len(points) else []
+        command = self.controller.step(dt, estimate, frame.ego_speed_mps, neighbours, cut_in)
         return StepResult(frame.timestamp, camera, radar, camera_gap, radar_gap, estimate, warning, command,
                           self.camera_tracker.detections, curvature, cut_in)
 
