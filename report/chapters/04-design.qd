@@ -1,0 +1,98 @@
+# System design {#sec-design}
+
+This chapter describes **what** the system has to do and **how** it is divided into parts.
+The code of each part is described in .ref {sec-implementation}.
+
+## Requirements
+
+The **functional requirements**, what the system does, are:
+
+1. detect the vehicle ahead in the camera image and measure its distance;
+2. measure distance and relative speed of the same vehicle with the radar;
+3. combine the two into one estimate of gap and closing speed;
+4. warn the driver when the time-to-collision becomes too short;
+5. drive the longitudinal axis (throttle and brake) in a stop-and-go queue;
+6. record every run, so that it can be analysed again later.
+
+The **non-functional requirements**, how the system has to behave, are:
+
+- **comfort**: few and gentle pedal changes, with the brake used only when rolling is not enough;
+- **stability**: no flickering warnings and no jumps of the estimate;
+- **limited sensors**: one front camera, one front radar and the ego speed, nothing else;
+- **repeatability**: the same seed gives the same run;
+- **testability**: the logic can be tested without a running simulator.
+
+## Overview
+
+The system is a chain of four steps, run once every 0.05 s (.ref {fig-chain}).
+Each step receives a small, well defined piece of data from the previous one.
+
+.mermaid caption:{The processing chain, run once per simulation frame.} ref:{fig-chain}
+    flowchart LR
+        CAM[Front camera] --> CP[Camera perception<br/>gap ± uncertainty]
+        RAD[Front radar] --> RP[Radar perception<br/>gap, speed ± uncertainty]
+        CP --> KF[Kalman filter<br/>+ track]
+        RP --> KF
+        SPD[Ego speed] --> KF
+        KF --> W[Warning]
+        KF --> ACC[Gap controller]
+        CP --> ACC
+        RP --> ACC
+        W --> HUD[Screen widget]
+        ACC --> PED[Throttle / brake]
+
+The gap controller reads also two things that do not go through the filter:
+the cars in the neighbouring lanes, seen by the radar, and a car that is squeezing in from the side, seen by the camera.
+
+## Software organisation
+
+The code is a single Python package, [`svs`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs), split by responsibility (.ref {tab-modules}).
+
+| Folder        | Responsibility                                        | Needs CARLA running |
+|---------------|-------------------------------------------------------|---------------------|
+| `sim/`        | connection, spawning, sensors, traffic, ground truth  | yes |
+| `perception/` | from boxes and radar points to measurements           | no  |
+| `fusion/`     | Kalman filter and track of the lead vehicle           | no  |
+| `decision/`   | time-to-collision and warning                         | no  |
+| `control/`    | gap controller and speed controller                   | no  |
+| `data/`       | recording format                                      | no  |
+| `apps/`       | one module per command (run, evaluate, calibrate, tune) | only `run` |
+"Parts of the package" {#tab-modules}
+
+The main design rule is that **the logic does not talk to the simulator**.
+Only `sim/` and the live runner create actors and sensors.
+The rest of the code works on plain numbers: boxes, arrays of radar points, speeds.
+This is what makes it possible to run exactly the same logic on a live simulation, on a recorded run and inside a test.
+
+## Live runs and replays
+
+A live run saves the **inputs** of the chain for every frame, together with the ground truth.
+The recording can then be replayed offline in different configurations (.ref {fig-replay}).
+
+.mermaid caption:{One live run, many offline analyses.} ref:{fig-replay}
+    flowchart LR
+        SIM[CARLA] --> LIVE[Live run<br/>pipeline drives the ego]
+        LIVE --> FILE[(Recording file)]
+        FILE --> C[Replay: camera only]
+        FILE --> R[Replay: radar only]
+        FILE --> F[Replay: fused]
+        C --> M[Metrics and plots]
+        R --> M
+        F --> M
+
+The noise of the sensors is added **at replay time** from a seeded generator,
+so all the configurations receive exactly the same measurements and any difference between them comes from the estimator alone.
+
+A replay does not move the car again: the ego trajectory is the one of the recorded run.
+It is therefore the right tool to compare **estimates and warnings**, while to compare **driving behaviour** a new live run is needed.
+
+## Main design choices
+
+| Choice | Why |
+|--------|-----|
+| Fuse measurements, not images or tracks | each sensor stays easy to inspect and to replace |
+| Kalman filter with a constant-velocity model | two states only, few parameters, gives its own uncertainty |
+| Every measurement carries its uncertainty | the filter decides alone how much to trust each sensor |
+| Warning and controller read only the estimate of the lead | the same code works with camera only, radar only or both |
+| Rule-based controller | every action can be explained and tested |
+"Design choices" {#tab-choices}
