@@ -120,7 +120,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
         if pcfg.detector == "instance":
             sync.add("instance", sim.track(spawn_camera(world, ego, cfg.camera, role_name="svs_front_instance",
                                                         blueprint="sensor.camera.instance_segmentation")))
-            clean_detector, yolo = InstanceSegmentationDetector(pcfg.instance_min_pixels, 0.0, 0.0), None
+            clean_detector, yolo = InstanceSegmentationDetector(pcfg.instance_min_pixels), None
         else:
             clean_detector, yolo = None, YoloDetector(pcfg.yolo_model, pcfg.yolo_confidence)
         sync.add("radar", sim.track(spawn_radar(world, ego, cfg.radar)))

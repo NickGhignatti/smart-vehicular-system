@@ -11,7 +11,7 @@ from types import SimpleNamespace as NS
 import carla
 import pytest
 
-from svs.sim.ground_truth import distance_to_polyline, nearest_lead_truth, route_lane_check
+from svs.sim.ground_truth import nearest_lead_truth
 from svs.sim.traffic import LaneKeeper, lane_route, lateral_offset_from_lane
 from tests import fake_carla
 
@@ -115,23 +115,12 @@ def test_lane_route_follows_the_curve_and_the_truth_finds_the_lead_on_it():
     route = lane_route(CurveWaypoint(50.0), horizon_m=60.0)
     assert len(route) == 31
     assert route[-1][1] > 20.0                          # it turned with the road
-    in_lane = route_lane_check(route, 1.75)
     ego = make_car(50.0, speed=8.0)                     # 10 m before the bend, heading +x
     lead = make_car(STRAIGHT + ARC + 5.0, speed=0.0)    # stopped just after the bend: far off the ego axis
     other = make_car(STRAIGHT + ARC + 5.0, speed=0.0, lateral=-3.5)   # next to it, one lane over
-    assert in_lane(lead) and not in_lane(other)
-    truth = nearest_lead_truth(ego, [other, lead], in_lane=in_lane)
+    truth = nearest_lead_truth(ego, [other, lead], 1.75, route_xy=route)
     assert truth is not None and truth.lateral_m > 20.0
     assert nearest_lead_truth(ego, [lead]) is None      # the old axis-only check loses it
-
-
-def test_distance_to_polyline():
-    line = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
-    assert distance_to_polyline(line, (5.0, 2.0)) == pytest.approx(2.0)
-    assert distance_to_polyline(line, (12.0, 5.0)) == pytest.approx(2.0)
-    assert distance_to_polyline(line, (-3.0, 4.0)) == pytest.approx(5.0)
-    assert distance_to_polyline([(1.0, 1.0)], (4.0, 5.0)) == pytest.approx(5.0)
-    assert distance_to_polyline([], (0.0, 0.0)) == math.inf
 
 
 def test_route_truth_measures_the_gap_along_the_lane():

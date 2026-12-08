@@ -26,12 +26,6 @@ class PinholeCamera:
     mount_height_m: float  # camera height above the road
     pitch_deg: float = 0.0
 
-    @classmethod
-    def from_config(cls, cfg, mount_height_m=None):
-        """Build from CameraConfig; pass the measured height above the road if known."""
-        height = cfg.z if mount_height_m is None else mount_height_m
-        return cls(cfg.width, cfg.height, cfg.fov, height, cfg.pitch)
-
     @property
     def f(self):
         return focal_length_px(self.width, self.fov_deg)
@@ -88,12 +82,6 @@ class PinholeCamera:
         t = (v - self.cy) / self.f
         dalpha_dv = 1.0 / (self.f * (1.0 + t * t))
         return self.mount_height_m / math.sin(alpha) ** 2 * dalpha_dv * sigma_px
-
-    def min_ground_distance(self):
-        """Closest road point still inside the image (bottom pixel row)."""
-        return self.ground_distance(self.height - 0.5)
-
-    # --- known-width method: a car is ~1.85 m wide -------------------------------------
 
     def width_distance(self, width_px, object_width_m):
         """Distance from apparent width. Exact along the optical axis; the small pitch is corrected."""

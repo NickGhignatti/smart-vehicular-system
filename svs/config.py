@@ -65,9 +65,6 @@ class CameraPerceptionConfig:
     sigma_px: float = 1.5              # TUNE: box-edge pixel noise of the detector in use
     # The lowest visible point of the lead is its rear tires, ahead of its rear bumper.
     bottom_to_rear_m: float = 0.9
-    # Camera height above the road. 0 = use the height measured at the start of each run (stored in
-    # the recording).
-    mount_height_m: float = 0.0
     min_box_px: int = 12
     border_px: int = 2
     # Instance-segmentation detector: perfect boxes, so add noise to behave like a real detector.
@@ -106,8 +103,6 @@ class RadarPerceptionConfig:
     sigma_range_m: float = 0.15
     sigma_range_per_m: float = 0.005   # extra range sigma per meter of range
     sigma_rate_mps: float = 0.15
-    # Systematic range offset (measured - true), removed from every reading.
-    range_bias_m: float = 0.0
     # Degradation applied on top of the CARLA detections (CARLA's radar has no noise model).
     # Real automotive radars: ~0.1 m / ~0.1 m/s per detection, occasional ghost targets.
     # TUNE: keep these fixed across modes; they define the "realistic radar" of the study.
@@ -150,10 +145,6 @@ class FusionConfig:
     # Gating: chi-square 99% quantiles for 1 and 2 degrees of freedom.
     gate_chi2_1d: float = 6.63
     gate_chi2_2d: float = 9.21
-    # Camera measurement sigma multiplier (the pixel-error model may be optimistic in CARLA).
-    # TUNE: set so the camera NIS mean is ~1.
-    camera_sigma_scale: float = 1.0
-    radar_sigma_scale: float = 1.0
     # Track management ("object persistence").
     confirm_hits: int = 3              # M of N updates to confirm a track
     confirm_window: int = 5

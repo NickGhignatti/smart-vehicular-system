@@ -125,8 +125,6 @@ def series(recording, results):
         "radar_only": np.array([r.estimate.radar_only for r in results], dtype=bool),
         "contact": np.array([f.collision for f in recording], dtype=bool)
                    | (np.nan_to_num(recording.truth_array("gap_m"), nan=np.inf) <= CONTACT_GAP_M),
-        "nis_camera": arr(lambda r: r.estimate.nis.get("camera", np.nan)),
-        "nis_radar": arr(lambda r: r.estimate.nis.get("radar", np.nan)),
     }
 
 

@@ -43,7 +43,6 @@ def test_combined_sigma_is_smaller_than_each_method():
 def test_bottom_cut_off_falls_back_to_width():
     # At 2.5 m the rear wheels are below the image (the road is visible from ~3.2 m),
     # but the car (1.85 m) still fits in the 60 deg width (+-1.44 m at 2.5 m).
-    assert CAMERA.min_ground_distance() > 2.5
     det = car_detection(CAMERA, 2.5)
     assert det.box[3] == CAMERA.height and 0 < det.box[0] and det.box[2] < CAMERA.width
     d, _, method = estimate_distance(det, CAMERA, CFG)

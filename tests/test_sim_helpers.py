@@ -95,10 +95,3 @@ def test_nearest_lead_truth_picks_closest_in_lane():
     assert nearest_lead_truth(ego, [near_adjacent]) is None
     behind = fake_vehicle_at(-20.0, 0.0)
     assert nearest_lead_truth(ego, [behind]) is None
-
-
-def test_nearest_lead_truth_map_lane_check_for_curves():
-    ego = fake_vehicle_at(0.0, 0.0)
-    on_curve = fake_vehicle_at(40.0, 4.0)        # same lane, but 4 m off the ego heading axis
-    assert nearest_lead_truth(ego, [on_curve]) is None
-    assert nearest_lead_truth(ego, [on_curve], in_lane=lambda v: True).gap_m == pytest.approx(36.0)

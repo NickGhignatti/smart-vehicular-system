@@ -48,12 +48,6 @@ def test_ground_sigma_grows_with_distance_squared():
     assert sigma_at(20.0) / sigma_at(10.0) == pytest.approx(4.0, rel=0.1)
 
 
-def test_min_ground_distance_is_bottom_row():
-    d = CAMERA.min_ground_distance()
-    v = CAMERA.project([[d, 0.0, -1.4]])[0, 1]
-    assert v == pytest.approx(CAMERA.height - 0.5)
-
-
 @pytest.mark.parametrize("distance", [5.0, 15.0, 40.0])
 def test_width_distance_recovers_distance(distance):
     x1, _, x2, _ = car_box(CAMERA, distance)
@@ -75,11 +69,3 @@ def test_bearing_and_lateral_offset():
     assert cam.lateral_offset(u, 20.0) == pytest.approx(2.0)
     # Positive to the right, as CARLA's radar azimuth.
     assert cam.bearing(cam.cx + 10) > 0
-
-
-def test_from_config_uses_measured_height():
-    from svs.config import CameraConfig
-
-    cam = PinholeCamera.from_config(CameraConfig(), mount_height_m=1.55)
-    assert (cam.width, cam.height, cam.fov_deg, cam.pitch_deg) == (640, 360, 60.0, -6.0)
-    assert cam.mount_height_m == 1.55

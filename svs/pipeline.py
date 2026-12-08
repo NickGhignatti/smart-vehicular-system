@@ -65,9 +65,8 @@ class Pipeline:
         self.mode = mode
         cam = meta.camera
         pc = cfg.camera_perception
-        height = pc.mount_height_m if pc.mount_height_m > 0 else meta.camera_mount_height_m
         self.camera_model = PinholeCamera(int(cam["width"]), int(cam["height"]), float(cam["fov"]),
-                                          height, float(cam["pitch"]))
+                                          meta.camera_mount_height_m, float(cam["pitch"]))
         noisy = meta.detector == "instance"   # real detectors (YOLO) already have their own noise
         rng_camera, rng_radar = (np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(2))
         detector = ReplayDetector(self.camera_model.width, self.camera_model.height,
@@ -93,7 +92,7 @@ class Pipeline:
         points = self.radar_degrader.apply(frame.radar_points, frame.ego_speed_mps, dt)
         clusters = radar_clusters(points, curvature=curvature) if len(points) else []
         radar, radar_gap = self._associate_radar(clusters, dt)
-        camera_gap = from_camera(camera, cfg.fusion.camera_sigma_scale)
+        camera_gap = from_camera(camera)
 
         # Ego acceleration from the speed sensor: a known input of the Kalman prediction.
         ego_accel = 0.0 if self._previous_speed is None else (frame.ego_speed_mps - self._previous_speed) / dt
@@ -107,8 +106,7 @@ class Pipeline:
                           self.camera_tracker.detections, curvature, cut_in)
 
     def _radar_gap(self, m):
-        return from_radar(m, self.meta.radar_bumper_offset_m, self.cfg.radar_perception,
-                          self.cfg.fusion.radar_sigma_scale)
+        return from_radar(m, self.meta.radar_bumper_offset_m, self.cfg.radar_perception)
 
     def _associate_radar(self, clusters, dt):
         """Pick the radar object to measure: the nearest one, unless it does not look like a vehicle

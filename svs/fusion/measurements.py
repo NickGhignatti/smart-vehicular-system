@@ -25,14 +25,14 @@ class GapMeasurement:
     vehicle_like: bool = True
 
 
-def from_camera(m, sigma_scale=1.0):
+def from_camera(m):
     """CameraMeasurement -> GapMeasurement (already bumper-to-bumper)."""
     if m is None:
         return None
-    return GapMeasurement("camera", m.gap_m, m.sigma_m * sigma_scale, m.lateral_m)
+    return GapMeasurement("camera", m.gap_m, m.sigma_m, m.lateral_m)
 
 
-def from_radar(m, bumper_offset_m, cfg, sigma_scale=1.0):
+def from_radar(m, bumper_offset_m, cfg):
     """RadarMeasurement -> GapMeasurement.
 
     bumper_offset_m: how far the ego front bumper is ahead of the radar.
@@ -40,14 +40,14 @@ def from_radar(m, bumper_offset_m, cfg, sigma_scale=1.0):
     """
     if m is None or m.n_points < cfg.min_points:
         return None
-    sigma_gap = (cfg.sigma_range_m + cfg.sigma_range_per_m * m.range_m) * sigma_scale
+    sigma_gap = cfg.sigma_range_m + cfg.sigma_range_per_m * m.range_m
     return GapMeasurement(
         "radar",
-        gap_m=m.range_m - bumper_offset_m - cfg.range_bias_m,
+        gap_m=m.range_m - bumper_offset_m,
         sigma_gap_m=sigma_gap,
         lateral_m=m.lateral_m,
         rate_mps=m.range_rate_mps,
-        sigma_rate_mps=cfg.sigma_rate_mps * sigma_scale,
+        sigma_rate_mps=cfg.sigma_rate_mps,
         vehicle_like=vehicle_like(m, cfg),
     )
 

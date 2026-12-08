@@ -33,11 +33,11 @@ def test_from_radar_shifts_to_bumper_and_models_noise():
     assert from_radar(None, 0.4, cfg) is None
 
 
-def test_from_camera_scales_sigma():
+def test_from_camera_keeps_the_gap_and_sigma():
     m = CameraMeasurement(1, 0.0, (0, 0, 1, 1), "car", 1.0, gap_m=12.0, sigma_m=0.5,
                           azimuth_rad=0.0, lateral_m=-0.2, method="ground")
-    g = from_camera(m, sigma_scale=2.0)
-    assert (g.source, g.gap_m, g.sigma_gap_m, g.lateral_m, g.rate_mps) == ("camera", 12.0, 1.0, -0.2, None)
+    g = from_camera(m)
+    assert (g.source, g.gap_m, g.sigma_gap_m, g.lateral_m, g.rate_mps) == ("camera", 12.0, 0.5, -0.2, None)
 
 
 # --- track life cycle --------------------------------------------------------------------
