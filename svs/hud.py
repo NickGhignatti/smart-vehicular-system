@@ -64,8 +64,7 @@ def draw_warning_hud(img, step, mode, warning_cfg, truth=None):
         (f"TTC      {fmt(step.warning.ttc_s, '5.1f', ' s')}", WHITE),
         (f"headway  {fmt(step.warning.headway_s, '5.1f', ' s')}", WHITE),
     ]
-    if step.command is not None:
-        lines.append((f"ACC {step.command.reason:9s} {step.command.accel_mps2:+.1f} m/s2", WHITE))
+    lines.append((f"ACC {step.command.reason:9s} {step.command.accel_mps2:+.1f} m/s2", WHITE))
     for i, (text, color) in enumerate(lines):
         _text(img, text, (16, 28 + 20 * i), 0.45, color)
 

@@ -1,13 +1,7 @@
 # How it works — the project explained
 
 This document explains *what* the system does, *how* each part works and *why* it was built
-that way, for the presentation and the report. For commands see the README; for the simulator
-session see [SIMULATOR_SESSION.md](SIMULATOR_SESSION.md); for status and tuning see
-[PLAN.md](PLAN.md).
-
-> Figures in this document come from **synthetic** data (a development stand-in for CARLA).
-> They show what the real plots will look like and what to point at; the numbers for the
-> report must come from CARLA recordings.
+that way, for the presentation and the report. For commands see the README.
 
 ---
 
@@ -62,7 +56,7 @@ The same code runs **live in CARLA** (`python -m svs run`) and **offline on reco
 
 What is new compared to the labs: the camera as a *measurement* (not just an image), a real
 Kalman filter instead of exponential smoothing (`0.78·old + 0.22·new`), a moving lead in
-stop-and-go, occlusion, and a quantitative comparison.
+stop-and-go, and a quantitative comparison.
 
 Two lab issues we fixed on purpose (good presentation points):
 - **Lab5 used `abs(velocity)`** on the radar Doppler: a lead *pulling away* then looks like a lead
@@ -157,13 +151,11 @@ per frame). Limit: before the ego starts turning, the path is still straight, so
 the bend stays invisible until the ego turns (or until it is inside the radar's ±15°): that
 gap is what the emergency rule of section 9 covers.
 
-## 6.2 The camera height (the +2.5 m camera bias in Town06)
+## 6.2 The camera height
 
-Cars spawn 0.3 m above the road and drop. The camera height was measured one tick after spawning,
-in the air: 1.7 m instead of 1.4 m. The ground-plane distance is proportional to the height, so the
-camera read ~20% too far. Now the runner waits 1 s before measuring, and `calibrate` fits height
-and overhang together (`tan(angle) = h / (d + overhang)`) and suggests
-`camera_perception.mount_height_m`, which corrects old recordings offline.
+Cars spawn 0.3 m above the road and drop, so the runner waits 1 s before measuring the camera
+height. Measured in the air it read 1.7 m instead of 1.4 m, and the ground-plane distance, which is
+proportional to the height, came out ~20% too far.
 
 ## 7. Making the sensors realistic — `radar_noise.py`, detector noise
 
@@ -197,10 +189,9 @@ accelerations of size σ_a (the lead braking/accelerating). Every frame (20 Hz):
    precise radar dominates, a noisy far-away camera reading moves the estimate only a little.
 
 Intuition for the parameters:
-- **R** (measurement noise) = how much we trust each sensor — from the σ of sections 5–6, checked
-  by `calibrate`.
+- **R** (measurement noise) = how much we trust each sensor — from the σ of sections 5–6.
 - **Q / σ_a** (process noise) = how much we trust the constant-velocity model. Too small → the
-  estimate lags when the lead brakes; too large → the estimate follows the noise. Tuned with `tune`.
+  estimate lags when the lead brakes; too large → the estimate follows the noise.
 
 Why fusion helps even though the camera never measures speed: the radar fixes the rate, the camera
 confirms the gap and the object; when one sensor drops out, the other (or the prediction) carries
@@ -208,8 +199,7 @@ on.
 
 **Consistency check (NIS)**: for each update, `NIS = innovationᵀ S⁻¹ innovation` (how surprising the
 measurement was, normalized by the expected uncertainty). If the noise models are right its mean is
-the number of measured values (camera 1, radar 2). Tested in `tests/test_kalman.py`, reported by
-`calibrate`.
+the number of measured values (camera 1, radar 2). Tested in `tests/test_kalman.py`.
 
 ## 9. Track management — "object persistence" — `svs/fusion/tracker.py`
 
@@ -287,54 +277,31 @@ A 0.2 s pedal-lag margin stops closer (≈2.0-2.2 m) but brakes twice per run; 0
 but stops at 2.3-3.2 m. Pulling away when the traffic
 clears up is left for later (the creeping speed caps it).
 - only if TTC < 1.2 s it may brake harder (up to −6 m/s²), as an emergency fallback;
-- the acceleration is turned into throttle/brake with a linear map, calibrated in CARLA by the
-  pedal check of `run --control acc`.
-
-**Warning assist** (`run --control assist`, `WarningAssist` in the same file): the (scripted) driver
-drives; while the warning is on, the system cuts the throttle and ramps the deceleration at the jerk
-limit up to −3 m/s² (the first frames are coasting only). The driver can always brake harder, and
-gets the pedals back when the warning clears. In `highway_jam` seed 1 the distracted-driver episode
-at t≈74 s ends at 1.0 m from the car ahead with `warn` and at 2.0 m with `assist`. Unlike `warn`,
-the ego motion then depends on the estimator, so `assist` (like `acc`) needs one run per mode with
-the same seed; warnings are still scored on `warn` recordings (record once, replay every mode).
+- the acceleration is turned into throttle/brake with a linear map (`ControlConfig`).
 
 ## 12. Scenarios — `svs/scenarios.py`
 
-- **stop_and_go**: the lead repeatedly accelerates to ~30 km/h, cruises, brakes to a stop, waits
-  (random but seeded timings and decelerations up to 3.5 m/s²).
-- **The ego driver** is the **Intelligent Driver Model (IDM)**, a standard human car-following
-  model: normally it keeps a safe distance → any warning there is a *false* warning. At scripted
-  moments it is **distracted** for 2–3.5 s and keeps its speed until TTC < 1.2 s → *genuine*
-  critical situations that a warning *should* catch. This gives both kinds of events to score.
-- **occlusion**: stop-and-go plus camera occlusions (full, or part of the lead hidden) and a car
-  overtaking in the next lane.
-- **cut_in**: a car merges between us and the lead → tests re-initialization. In CARLA the event
-  waits, from its planned start, for a moving gap of at least 12 m that `cut_in_possible` accepts
-  (skipped after 30 s); the car is spawned in the next lane centred in the gap at the traffic speed,
-  follows the car ahead of the ego and steers into the ego lane by geometry (`LaneKeeper.follow`:
-  on Town06 two neighbouring lanes can have lane ids of opposite sign). The scripted ego driver lets
-  it in as soon as it is ahead (indicator on). The recording stores the real event window.
-- **jam_queue / jam_neighbors / jam_cut_in / phantom_jam**: a column of 6 cars ahead of the ego, each
-  following the one in front with its own IDM, so the stop-and-go waves come from the model.
-- **highway_jam** (CARLA only): a stalled motorway queue: 2 cars ahead, 1 behind, and 3 cars beside
-  the ego in an adjacent lane of the same direction, every car following the vehicle in front of it.
-  **highway_cut_in**: the cut-in is a car of the adjacent queue changing lane into the gap in front
-  of the ego (no car is spawned). Kept to 7 cars: with ~32 a run took ~4.5× real time.
-  **slow_jam**: the same 7 cars bumper to bumper (1-2 m). The leader creeps 5-10 m at walking
-  pace (0.4 m/s² up and down, ≤ ~7 km/h), stops, waits 2-4 s, and again; every driver keeps 1-2 m. A stopped car moves off only once the gap
-  has opened ~1 m over its stop distance (`DriverParams.start_gap_m`), and the speed controller scales its
-  throttle feedforward with the target below 2 m/s: without both, the cars lurched on and off at each start.
-  **slow_cut_in**: a car of the adjacent queue squeezes in from alongside the ego. It stops in the front
-  sensors' blind spot (seed 1: 0 camera pixels, ~46° off axis), so no front-only system can see it.
-  **fast_jam / fast_cut_in**: the same queue a bit looser: 3-5 m gaps, moves of 10-20 m up to ~11 km/h.
-  The fast cutter starts with its rear ≥ 3 m ahead of our bumper (`QUEUE_CUT_IN_VISIBLE_M`), so the
-  camera sees it as it crosses the line, and accepts a short gap (1 m, 0.5 s) instead of braking mid-merge.
-- **approach**: parked lead, ego drives from 50 m and stops at 5 m → sensor calibration.
-- **curve_stop** (synthetic only, `svs/synth_curve.py`): the Town06 crash of issue #3 rebuilt
-  offline. Straight road, a 25 m-radius right bend, the lead stops just after it, the ego driver
-  is distracted, the camera is blind for 4 s around the stop, and the outer guardrail is straight
-  ahead of the ego as radar clutter. The old pipeline stays silent; the new one warns radar-only
-  at ~13 m with no false warning and never a negative gap (`tests/test_curve_stop.py`).
+All four are a stalled motorway queue: 2 cars ahead of the ego, 1 behind, and 3 beside it in an
+adjacent lane of the same direction. The leader creeps and stops, over and over; every other car
+follows the one in front with the **Intelligent Driver Model (IDM)**, a standard human
+car-following model. Kept to 7 cars: with ~32 a run took ~4.5× real time. The ego is always driven
+by our controller.
+
+- **slow_jam**: bumper to bumper (1-2 m). The leader creeps 5-10 m at walking pace (0.4 m/s² up and
+  down, ≤ ~7 km/h), stops, waits 2-4 s, and again. A stopped car moves off only once the gap has
+  opened ~1 m over its stop distance (`DriverParams.start_gap_m`), and the speed controller scales
+  its throttle feedforward with the target below 2 m/s: without both, the cars lurched at each start.
+- **slow_cut_in**: a car of the adjacent queue squeezes in from alongside the ego. It stops in the
+  front sensors' blind spot (seed 1: 0 camera pixels, ~46° off axis) and the run ends in a side
+  contact: no front-only system can see it.
+- **fast_jam**: the same queue a bit looser: 3-5 m gaps, moves of 10-20 m up to ~11 km/h.
+- **fast_cut_in**: the cutter starts with its rear ≥ 3 m ahead of our bumper
+  (`FAST_CUT_IN_VISIBLE_M`), so the camera sees it as it crosses the line.
+
+In both cut-ins the front car of the adjacent queue is the cutter. From its planned start it stops
+following the queue and holds beside the ego (rear level with our bumper when slow, 3.5 m ahead when
+fast) until a moving gap it fits in opens (skipped after 45 s), then steers into the ego lane by geometry (`LaneKeeper.follow`: on Town06 two neighbouring
+lanes can have lane ids of opposite sign). The recording stores the real event window.
 
 Ground truth in CARLA follows the **lane centre line from the map** (through curves and junctions,
 where road/lane ids change) and measures the gap **along the lane**. At a junction every scripted car
@@ -349,7 +316,7 @@ law cut corners onto the sidewalk (`tests/test_lane_keeping.py`: 1.2 m off-centr
 A CARLA run saves, per frame, the **inputs** of the pipeline (clean boxes, raw radar points, ego
 speed) plus ground truth. `evaluate` replays the recording in all five modes. The noise is seeded,
 so **every mode sees exactly the same measurements**: differences come only from the estimator.
-It also means tuning and plots need no simulator.
+The ego motion is the one of the recorded run, driven by the `--mode` estimate.
 
 ## 14. How we score it — `svs/evaluation.py`
 
@@ -365,67 +332,33 @@ Warning quality (event based):
   of it;
 - an episode is **missed** if no warning overlaps it; **latency** = warning start − episode start.
 
-Methodology points worth stating:
-- the **definition of critical is fixed** (`label_ttc_s`) and separate from the system's tunable
-  threshold, so tuning cannot "move the goalposts";
-- **tuning set** (seeds 1–3) and **test set** (seeds 11–13) are different runs: results are
-  reported on runs never used for tuning.
+Worth stating: the **definition of critical is fixed** (`label_ttc_s`) and separate from the
+system's warning threshold, so changing the threshold cannot "move the goalposts".
 
 ## 15. Reading the figures
 
-Timeline of one run (from `evaluate`; here synthetic, occlusion scenario, test seed):
+Each timeline from `evaluate` (`outputs/report/<recording>.png`) shows:
 
-![example timeline](img/example_timeline_occlusion_synthetic.png)
+- **gap**: dots are raw measurements (green camera, orange radar), lines are the filtered
+  estimates, dashed black is the truth;
+- **closing speed** and **TTC**: the dotted red line is the warning threshold;
+- **bottom strips**: when each mode warns (hatched = raw baselines). The red strip is when the
+  truth says it was critical; a good mode's strip matches it.
 
-- **Top — gap**: dots are raw measurements (green camera, orange radar), lines are the filtered
-  estimates, dashed black is the truth. Camera dots spread more and more with distance (σ ∝ d²);
-  the blue fused line sits on the truth.
-- **~62 s and ~68 s**: short orange segments far below the truth — the **radar KF locked on a ghost**
-  (stationary false target). The radar KF warning strip shows **false warnings** there; fused
-  (blue) is unaffected because the camera keeps confirming the real lead.
-- **Gray bands** labelled "camera occluded": the camera KF (green) drifts on prediction and is
-  dropped; fused continues on radar.
-- **Middle — closing speed**: camera KF is noisier and lags (it can only infer speed from gaps);
-  fused follows the truth.
-- **TTC**: the dotted red line is the warning threshold.
-- **Bottom strips**: when each mode warns (hatched = raw baselines). The red strip is when the truth
-  says it was critical. A good mode's strip matches the red one: raw camera warns almost
-  constantly (its differenced speed is pure noise), radar KF adds the ghost warnings, fused matches.
+`summary.png` / `summary.md` compare the modes across all the recordings.
 
-Summary across runs (synthetic dry run, tuned on seeds 1–2, tested on seed 3):
+## Calibration and tuning tools
 
-![example summary](img/example_summary_synthetic.png)
-
-| mode | gap RMSE | gap noise | closing-speed RMSE | false warnings | missed |
-|---|---|---|---|---|---|
-| camera raw | 0.89 m | 1.23 m | 24.1 m/s | 154 | 0 / 16 |
-| radar raw | 1.12 m | 0.63 m | 0.60 m/s | 1 | 0 / 16 |
-| camera KF | 0.58 m | 0.11 m | 1.01 m/s | 0 | 0 / 16 |
-| radar KF | 1.29 m | 0.024 m | 0.49 m/s | 2 | 0 / 16 |
-| **fused KF** | **0.19 m** | **0.009 m** | **0.11 m/s** | **0** | **0 / 16** |
-
-Honest reading (synthetic): fused is the most accurate and least noisy; radar's errors come from
-ghosts, the camera's from distance noise. Camera KF also had 0 false warnings here — its weakness
-is closing-speed accuracy. The raw-camera count is inflated by a warning setting tuned for fused
-(see PLAN.md, open decision: tune warnings per mode). Replace this table with the CARLA test-set
-results.
-
-## 16. Calibration and tuning tools
-
-- **`calibrate`** (on approach runs): measures camera bias vs distance, the rear-tire overhang
-  (bottom of box vs rear bumper, default guess 0.9 m), effective car width, whether the camera σ is
-  honest, radar bias, a radar noise model (σ = a + b·range), range-rate noise, **the radar velocity
-  sign**, and NIS. Writes `calibration.json`. On synthetic data it recovers the true values
-  (overhang 0.904 vs 0.9, width 1.853 vs 1.85, σ ratio 0.95 vs 1.0, sign 100 %), which validates
-  the tool itself.
-- **`tune`** (on the tuning set): grid search of σ_a and the warning parameters, scored by
+- **`calibrate`**: from recordings, measures camera bias vs distance, camera height, whether the
+  camera σ is honest, radar bias and noise, the radar velocity sign, and NIS. Writes
+  `calibration.json`.
+- **`tune`**: grid search of σ_a and the warning parameters, scored by
   `2·false/min + 4·missed fraction + late latency + 0.5·gap RMSE`. Writes `best.json`.
-- Any parameter can be changed without editing code: `--set section.field=value` or
-  `--config-file file.json`.
+  Use different recordings to tune and to report.
 
-## 17. How we know the code works (testing)
+## 16. How we know the code works (testing)
 
-153 automated tests, no simulator needed (`python -m pytest`):
+Automated tests, no simulator needed (`python -m pytest`):
 - **geometry**: project a synthetic 3D car into the image and recover its distance;
 - **filter**: accuracy and statistical consistency (NIS ≈ chi-square) on simulated targets;
 - **tracker**: confirmation, coasting, ghost rejection, cut-in re-initialization, fused beats
@@ -433,27 +366,24 @@ results.
 - **warning / controller**: no flicker, hysteresis; closed-loop stop-and-go with no collision and
   comfort limits respected;
 - **metrics**: false / missed / latency definitions on hand-made timelines;
-- **every simulator command** runs against a small **fake CARLA** (`tests/fake_carla.py`) so wiring
-  bugs are caught before a real session;
-- **synthetic world** (`svs/synth.py`): full end-to-end dry runs of record → calibrate → tune →
-  evaluate.
+- **the `run` command** against a small **fake CARLA** (`tests/fake_carla.py`), on all four
+  scenarios.
 
-## 18. Limitations (say them before you are asked)
+## 17. Limitations (say them before you are asked)
 
-- Final validation needs CARLA; open checks: radar velocity sign convention, instance-segmentation
-  tags in 0.9.16, overhang calibration, pedal mapping (all covered in the session checklist).
+- Some cut-ins end in a light side contact: the queue stops with the cutter halfway across the line,
+  beside the ego, where the front sensors do not see it (section 12).
 - Sensor degradation is simulated (CARLA has none); its parameters are a modelling choice.
 - One target (the lead); no multi-object tracking. A closer object replaces the lead through
   the re-initialization rules, not through a second track.
 - Curves: the corridors follow the *current* yaw rate, so a lead around a bend the ego has not
   entered yet is invisible until it is within the sensor field of view; the radar-only emergency
   rule then warns. Its "vehicle-like" height test (`radar_perception.vehicle_min_top_m`) must be
-  checked in CARLA (`svs sensors` prints `top`).
+  checked in CARLA.
 - Ego speed comes from the simulator (exact).
-- Occlusions in CARLA runs are partly scripted (applied to the detector output), plus the real
-  occlusion from the overtaking car.
+- Occlusion is only what the traffic itself causes: no scenario stages it.
 
-## 19. Suggested presentation (10–12 slides)
+## 18. Suggested presentation (10–12 slides)
 
 1. Problem: stop-and-go, why TTC, why one sensor is not enough (camera vs radar strengths table).
 2. Setup: CARLA, sensors, synchronous mode; what we reused from the labs (+ the two lab fixes).
@@ -462,20 +392,19 @@ results.
 5. Kalman filter: state, predict/update picture, what Q and R mean.
 6. Track management: life-cycle diagram, gating, fused confirmation rule.
 7. Warning: TTC + hysteresis / persistence; HUD screenshot.
-8. Controller: gap policy, comfort and jerk limits.
-9. Method: scenarios (IDM + distractions), record-once/replay-all, metrics, tuning vs test split.
-10. Results: summary table + bar chart (CARLA test set).
-11. One timeline figure: point at a ghost and at an occlusion.
+8. Controller: coasting logic, comfort and jerk limits.
+9. Method: queue scenarios, record-once/replay-all, metrics.
+10. Results: summary table + bar chart.
+11. One timeline figure: point at a ghost.
 12. Demo video (fused vs radar on the same seed) + limitations and conclusion.
 
-## 20. Likely questions
+## 19. Likely questions
 
 - **Why a Kalman filter and not a moving average?** It weights each measurement by its uncertainty
   (camera far away ≈ ignored, radar trusted), estimates the closing speed even from a sensor that
   does not measure it, predicts through dropouts, and tells us its own uncertainty.
 - **Why constant velocity and not constant acceleration?** It is what the assignment asks, it has
-  two states (easy to tune, robust); braking/accelerating is absorbed by the process noise σ_a,
-  which we tuned.
+  two states (easy to tune, robust); braking/accelerating is absorbed by the process noise σ_a.
 - **How do you associate camera and radar?** Both are gated against the track prediction
   (chi-square on the NIS); at track start they must agree laterally (±1.5 m) and in range (3σ).
 - **Why does fused have fewer false warnings?** Radar false targets (ghosts) cannot confirm a
@@ -484,8 +413,6 @@ results.
 - **Isn't the comparison rigged by the noise you added?** The noise is the same for every mode and
   documented; without it CARLA's radar would be unrealistically perfect. The values are typical of
   automotive radar/detectors and can be changed with one flag to show sensitivity.
-- **How did you avoid overfitting the thresholds?** Separate tuning and test runs; the label
-  definition is fixed and independent from the tuned threshold.
 - **What happens in a cut-in?** The camera's lead selection switches to the nearer car; the tracker
   rejects the jump for a few frames, then re-initializes on the new lead (~0.3 s).
 - **What is NIS?** The squared innovation normalized by its predicted covariance; if the filter's

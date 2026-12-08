@@ -84,11 +84,8 @@ def find_straight_lane_starts(carla_map, rng, length_m=250.0, step_m=2.0, max_ya
     return candidates
 
 
-def spawn_ego_and_lead(world, rng, gap_m=25.0, straight_len_m=250.0, lateral_offset_m=0.0):
+def spawn_ego_and_lead(world, rng, gap_m=25.0, straight_len_m=250.0):
     """Spawn ego and lead vehicle on the same straight lane, lead `gap_m` ahead (center to center).
-
-    `lateral_offset_m` shifts the lead sideways from the lane centre (positive = to the right,
-    same sign as `lateral_m` in the ground truth and radar).
 
     Both start braked with autopilot off. Returns (ego, lead, start_waypoint).
     The caller is responsible for registering the actors for cleanup.
@@ -119,9 +116,7 @@ def spawn_ego_and_lead(world, rng, gap_m=25.0, straight_len_m=250.0, lateral_off
         for lead_wp in start_wp.next(gap_m):
             if lead_wp.lane_id != start_wp.lane_id:
                 continue
-            right = lead_wp.transform.get_right_vector()
-            shift = carla.Location(x=right.x * lateral_offset_m, y=right.y * lateral_offset_m)
-            lead = world.try_spawn_actor(lead_bp, carla.Transform(lead_wp.transform.location + lift + shift, lead_wp.transform.rotation))
+            lead = world.try_spawn_actor(lead_bp, carla.Transform(lead_wp.transform.location + lift, lead_wp.transform.rotation))
             if lead is not None:
                 break
 
@@ -138,8 +133,8 @@ def spawn_ego_and_lead(world, rng, gap_m=25.0, straight_len_m=250.0, lateral_off
     raise RuntimeError("Could not spawn ego and lead on the same straight lane")
 
 
-def spawn_column(world, rng, n_ahead, gap_m, straight_len_m=150.0, speed_mps=0.0):
-    """Ego plus a column of n_ahead cars in its lane, gap_m apart (center to center), all at speed_mps.
+def spawn_column(world, rng, n_ahead, gap_m, straight_len_m=150.0):
+    """Ego plus a column of n_ahead cars in its lane, gap_m apart (center to center), all braked.
 
     Returns (ego, column, start_waypoint): column[0] is the leader (front), column[-1] is right
     ahead of the ego. The caller registers the actors for cleanup. On failure nothing is left alive.
@@ -148,18 +143,13 @@ def spawn_column(world, rng, n_ahead, gap_m, straight_len_m=150.0, speed_mps=0.0
     column = [lead]
     for k in range(2, n_ahead + 1):
         bp = pick_vehicle_bp(world, f"svs_column_{k}", ("vehicle.audi.a2", "vehicle.nissan.micra"), rng)
-        car = spawn_in_lane(world, bp, start_wp, gap_m * k, speed_mps=speed_mps)
+        car = spawn_in_lane(world, bp, start_wp, gap_m * k)
         if car is None:
             # shortcut: one attempt on the first straight found, no retry elsewhere; upgrade if spawns fail in practice
             for actor in (ego, *column):
                 actor.destroy()
             raise RuntimeError(f"Could not spawn car {k} of the column ({gap_m * k:.0f} m ahead of the ego)")
         column.insert(0, car)
-    if speed_mps > 0:
-        fwd = start_wp.transform.get_forward_vector()
-        for car in (ego, lead):
-            car.set_target_velocity(carla.Vector3D(fwd.x * speed_mps, fwd.y * speed_mps, 0.0))
-            car.apply_control(carla.VehicleControl())      # release the brakes spawn_ego_and_lead applied
     log.info("Spawned ego and a column of %d cars, gap %.1f m", n_ahead, gap_m)
     return ego, column, start_wp
 

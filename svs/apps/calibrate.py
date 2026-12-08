@@ -1,7 +1,6 @@
 """`python -m svs calibrate`: sensor bias / noise from recordings -> suggested config values.
 
-Best input: a few `python -m svs run --scenario approach` recordings (parked lead, the ego
-drives from ~50 m to 5 m, so every distance is covered). Stop-and-go recordings work too.
+Best input: a few `python -m svs run --scenario fast_jam` recordings (the widest range of gaps).
 
 Writes to --out:
 - calibration.json  suggested overrides -> use with `--config-file calibration.json`

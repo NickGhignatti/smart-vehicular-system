@@ -14,13 +14,11 @@ Noise, dropouts and ghosts are applied at replay time, with a seed.
 
 File format: one numpy .npz (no pickle). Variable-length data (boxes, radar points) is
 stored flat with an index array: the items of frame i are rows index[i]:index[i+1].
-Version 2 added yaw rate, poses, lane offsets and collisions; version-1 files load with
-yaw rate 0 and those fields unknown.
 """
 
 import json
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Optional
 
@@ -29,13 +27,12 @@ import numpy as np
 from svs.perception.detector import Detection
 from svs.sim.ground_truth import LeadTruth, time_to_collision
 
-FORMAT_VERSION = 2
 NAN_POSE = (math.nan, math.nan, math.nan)
 
 
 @dataclass
 class RecordingMeta:
-    source: str                      # "carla" or "synthetic"
+    source: str                      # "carla"
     scenario: str
     seed: int
     dt: float
@@ -44,14 +41,9 @@ class RecordingMeta:
     camera_bumper_offset_m: float    # ego front bumper ahead of the camera
     radar_bumper_offset_m: float     # ego front bumper ahead of the radar
     detector: str = "instance"       # how the boxes were produced
-    # Time windows [t_start, t_end, kind] of scripted events (occlusion, cut-in, ...),
-    # used to annotate plots and to split metrics.
+    # Time windows [t_start, t_end, kind] of scripted events (cut-in), used to annotate plots.
     events: list = field(default_factory=list)
-    # True when camera occlusion events must be applied at replay (CARLA runs); synthetic
-    # recordings already render them into the boxes.
-    replay_events: bool = False
     notes: str = ""
-    format_version: int = FORMAT_VERSION
 
 
 @dataclass
@@ -95,10 +87,6 @@ class Recording:
 
     def timestamps(self):
         return np.array([f.timestamp for f in self.frames])
-
-    def frame_array(self, name):
-        """Per-frame FrameData field as a float array (e.g. "ego_yaw_rate_rps", "collision")."""
-        return np.array([float(getattr(f, name)) for f in self.frames])
 
     # --- persistence ---------------------------------------------------------------------
 
@@ -145,19 +133,17 @@ class Recording:
     def load(cls, path):
         with np.load(path, allow_pickle=False) as npz:
             z = dict(npz)   # NpzFile decompresses the whole array on every z[key]
-            meta = RecordingMeta(**json.loads(str(z["meta_json"])))
+            stored = json.loads(str(z["meta_json"]))
+            known = {f.name for f in fields(RecordingMeta)}    # older files carry fields since removed
+            meta = RecordingMeta(**{k: v for k, v in stored.items() if k in known})
             frames = []
             di, ri = z["det_index"], z["radar_index"]
             boxes, scores, labels = z["det_boxes"], z["det_scores"], z["det_labels"]
             radar = z["radar_points"]
             n = len(z["frame"])
-
-            def optional(key, default, shape=()):          # absent in format version 1
-                return z[key] if key in z else np.full((n, *shape), default)
-
-            yaw_rate, collision = optional("ego_yaw_rate", 0.0), optional("collision", False)
-            ego_pose, lead_pose = optional("ego_pose", np.nan, (3,)), optional("lead_pose", np.nan, (3,))
-            ego_off, lead_off = optional("ego_lane_offset", np.nan), optional("lead_lane_offset", np.nan)
+            yaw_rate, collision = z["ego_yaw_rate"], z["collision"]
+            ego_pose, lead_pose = z["ego_pose"], z["lead_pose"]
+            ego_off, lead_off = z["ego_lane_offset"], z["lead_lane_offset"]
             for i in range(n):
                 dets = [Detection(tuple(float(c) for c in boxes[k]), float(scores[k]), str(labels[k]))
                         for k in range(di[i], di[i + 1])]

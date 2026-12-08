@@ -11,13 +11,11 @@ from svs.config import RadarPerceptionConfig, load_config, with_overrides
 from svs.control.speed import AccelToSpeed, SpeedController
 from svs.data.recording import FrameData, Recording, RecordingMeta
 from svs.perception.detector import Detection, ReplayDetector, perturb_detections
-from svs.perception.occlusion import apply_camera_events
 from svs.perception.radar import extract_radar_measurements
 from svs.perception.radar_noise import RadarDegrader
 from svs.pipeline import Pipeline, replay
-from svs.scenarios import DriverModel, approach_accel, make_scenario
 from svs.sim.ground_truth import LeadTruth
-from svs.synth import generate
+from tests.synthetic import following_recording
 
 CFG = load_config()
 
@@ -33,7 +31,7 @@ def make_meta(**kw):
 
 
 def test_recording_roundtrip(tmp_path):
-    rec = Recording(make_meta(events=[[1.0, 2.0, "camera_occlusion", 0.0]]))
+    rec = Recording(make_meta(events=[[1.0, 2.0, "cut_in"]]))
     rec.append(FrameData(1, 0.0, 5.0, [Detection((1, 2, 3, 4), 0.9, "car")],
                          np.array([[10.0, 0.1, 0.0, -1.0]]), LeadTruth(9.0, 0.1, -1.0, 5.0, 4.0, 9.0)))
     rec.append(FrameData(2, 0.05, 5.0, [], np.empty((0, 4)), None))
@@ -99,53 +97,7 @@ def test_radar_ghost_hijacks_nearest_cluster():
     assert m.range_m < 41 and m.range_rate_mps < -7
 
 
-def test_camera_occlusion_events():
-    dets = [Detection((300.0, 150.0, 340.0, 190.0), 1.0, "car"), Detection((10.0, 150.0, 60.0, 190.0), 1.0, "car")]
-    events = [[1.0, 2.0, "camera_occlusion", 0.0], [3.0, 4.0, "partial_occlusion", 0.5]]
-    assert apply_camera_events(dets, events, 1.5, 640) == []
-    partial = apply_camera_events(dets, events, 3.5, 640)
-    assert partial[0].box == (300.0, 150.0, 320.0, 190.0) and partial[1] == dets[1]   # only the central box
-    assert apply_camera_events(dets, events, 5.0, 640) == dets
-
-
-# --- scenarios and drivers --------------------------------------------------------------------
-
-def test_scenarios_are_deterministic_and_plausible():
-    a, b = make_scenario("stop_and_go", 7), make_scenario("stop_and_go", 7)
-    assert np.array_equal(a.lead_speed, b.lead_speed) and a.events == b.events
-    assert a.lead_speed.min() == 0.0 and 6.0 < a.lead_speed.max() <= 8.3
-    assert np.max(np.abs(np.diff(a.lead_speed))) / a.dt <= 3.5 + 1e-9      # bounded accelerations
-    assert a.events_of("distraction")
-    assert make_scenario("occlusion", 7).events_of("camera_occlusion") or make_scenario("occlusion", 7).events_of("partial_occlusion")
-    assert make_scenario("cut_in", 7).events_of("cut_in")
-    assert not make_scenario("approach", 7).lead_speed.any()
-    with pytest.raises(ValueError):
-        make_scenario("highway", 1)
-
-
-def test_driver_keeps_distance_and_distraction_delays_reaction():
-    plan = make_scenario("stop_and_go", 2)
-    attentive = DriverModel(dataclasses.replace(plan, events=[]))
-    distracted = DriverModel(dataclasses.replace(plan, events=[e for e in plan.events if e.kind == "distraction"]))
-    t = plan.events_of("distraction")[0].t_start + 0.5
-    # Lead stopped 15 m ahead, ego at 8 m/s: attentive brakes, distracted does not (TTC ~1.9 s > wake-up).
-    for _ in range(20):
-        a_att = attentive.accel(t, 8.0, 15.0, 0.0)
-        a_dis = distracted.accel(t, 8.0, 15.0, 0.0)
-    assert a_att < -2.0 and a_dis >= -0.1
-    for _ in range(20):
-        a_dis = distracted.accel(t, 8.0, 6.0, 0.0)           # TTC 0.75 s: wakes up
-    assert a_dis < -5.0
-
-
-def test_approach_driver_stops_at_the_mark():
-    gap, v = 50.0, 0.0
-    for _ in range(int(60 / 0.05)):
-        a = approach_accel(gap, v)
-        v = max(0.0, v + a * 0.05)
-        gap -= v * 0.05
-    assert v < 0.05 and 4.0 < gap < 6.0
-
+# --- speed control --------------------------------------------------------------------
 
 def test_speed_controller_and_reference():
     ctrl = SpeedController()
@@ -159,7 +111,7 @@ def test_speed_controller_and_reference():
     assert ref.step(1.0, 5.0, 0.0) <= 2.0                         # cannot run away from reality
 
 
-# --- config and calibration helpers -----------------------------------------------------------
+# --- config helpers -----------------------------------------------------------
 
 def test_with_overrides_casts_and_validates():
     c = with_overrides(CFG, {"fusion.sigma_accel_mps2": "2.5", "warning.on_frames": "4",
@@ -187,44 +139,32 @@ def test_calibration_statistics():
     assert scale == pytest.approx(2.0, rel=0.1)
 
 
-# --- synthetic world + pipeline ------------------------------------------------------------
+# --- pipeline -------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def synthetic_stop_and_go():
-    return generate("stop_and_go", 4, CFG, duration_s=40.0)
+def following():
+    return following_recording()
 
 
-def test_synthetic_world_is_consistent(synthetic_stop_and_go):
-    rec = synthetic_stop_and_go
-    gt = rec.truth_array("gap_m")
-    assert np.isfinite(gt).all() and gt.min() > 0
-    assert np.mean([len(f.detections) > 0 for f in rec]) > 0.9
-    assert np.mean([len(f.radar_points) > 0 for f in rec]) > 0.9
-    # The clean camera boxes and radar points measure the right distance.
-    res = replay(rec, with_overrides(CFG, {"radar_perception.ghosts_per_minute": 0.0}), "radar_raw")
-    err = np.array([r.radar_gap.gap_m - g for r, g in zip(res, gt) if r.radar_gap])
-    assert abs(np.median(err)) < 0.1
-
-
-def test_all_modes_see_identical_measurements(synthetic_stop_and_go):
-    rec = synthetic_stop_and_go
+def test_all_modes_see_identical_measurements(following):
+    rec = following
     runs = {mode: replay(rec, CFG, mode) for mode in ("camera", "radar", "fused")}
     for a, b in zip(runs["camera"], runs["fused"]):
         assert a.camera_gap == b.camera_gap and a.radar_gap == b.radar_gap
     assert replay(rec, CFG, "fused")[-1].estimate == runs["fused"][-1].estimate   # deterministic
 
 
-def test_pipeline_with_control_outputs_commands(synthetic_stop_and_go):
-    p = Pipeline(CFG, synthetic_stop_and_go.meta, "fused", seed=1, with_control=True)
-    results = [p.step(f) for f in synthetic_stop_and_go.frames[:100]]
+def test_pipeline_outputs_commands(following):
+    p = Pipeline(CFG, following.meta, "fused", seed=1)
+    results = [p.step(f) for f in following.frames[:100]]
     assert all(r.command is not None for r in results)
     assert any(r.estimate.confirmed for r in results)
 
 
-def test_hud_draws_on_any_step(synthetic_stop_and_go):
+def test_hud_draws_on_any_step(following):
     from svs.hud import draw_warning_hud
-    p = Pipeline(CFG, synthetic_stop_and_go.meta, "fused", seed=1, with_control=True)
-    for f in synthetic_stop_and_go.frames[:30]:
+    p = Pipeline(CFG, following.meta, "fused", seed=1)
+    for f in following.frames[:30]:
         img = np.zeros((360, 640, 3), np.uint8)
         draw_warning_hud(img, p.step(f), "fused", CFG.warning, f.truth)
     assert img.any()

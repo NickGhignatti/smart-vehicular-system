@@ -1,4 +1,4 @@
-"""Speed tracking for the scripted vehicles (lead profile, scripted ego driver).
+"""Speed tracking for the scripted vehicles (lead profile, traffic).
 
 Lab3's cruise control, made smooth: a reference speed is integrated from the desired
 acceleration and tracked with a PI controller on throttle / brake. Returns plain numbers;

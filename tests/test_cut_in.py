@@ -1,5 +1,3 @@
-import dataclasses
-
 from svs.config import CameraPerceptionConfig
 from svs.perception.cut_in import CutInWatch
 from svs.perception.detector import Detection

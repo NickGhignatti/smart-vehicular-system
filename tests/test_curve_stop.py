@@ -6,7 +6,6 @@ What went wrong, and the test that pins each fix:
 - the real lead at 9.8 m was gated out by a track on clutter   -> test_closer_vehicle_*
 - the hard braking at the end broke the constant-velocity filter -> test_ego_braking_*
 - the straight sensor corridors lost the lead in the bend      -> test_curved_corridor_*
-- end to end, on the synthetic replica of the Town06 bend      -> test_curve_stop_*
 """
 
 import dataclasses
@@ -19,13 +18,11 @@ from svs.config import FusionConfig, RadarPerceptionConfig, load_config, with_ov
 from svs.data.recording import FrameData, Recording
 from svs.decision.warning import ForwardCollisionWarning
 from svs.config import WarningConfig
-from svs.evaluation import evaluate_recording, series
 from svs.fusion.measurements import GapMeasurement, vehicle_like
 from svs.fusion.tracker import LeadTracker
 from svs.perception.lead_selector import LeadSelector
 from svs.perception.radar import RadarMeasurement, extract_radar_measurements, path_lateral
-from svs.pipeline import path_curvature, replay
-from svs.synth import generate
+from svs.pipeline import path_curvature
 from tests.synthetic import CAMERA, car_detection
 from tests.test_pipeline_and_data import make_meta
 
@@ -210,85 +207,14 @@ def test_vehicle_like_radar_measurement():
 
 # --- recordings ------------------------------------------------------------------------------------
 
-def test_recording_v2_fields_roundtrip_and_v1_files_still_load(tmp_path):
+def test_recording_diagnosis_fields_roundtrip(tmp_path):
     rec = Recording(make_meta())
     rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4)), None, ego_yaw_rate_rps=0.2,
                          ego_pose=(1.0, 2.0, 90.0), lead_pose=(3.0, 4.0, 91.0),
                          ego_lane_offset_m=0.3, lead_lane_offset_m=-0.1, collision=True))
-    path = rec.save(tmp_path / "v2.npz")
-    f = Recording.load(path).frames[0]
+    f = Recording.load(rec.save(tmp_path / "r.npz")).frames[0]
     assert (f.ego_yaw_rate_rps, f.ego_pose, f.lead_pose, f.collision) == (0.2, (1.0, 2.0, 90.0), (3.0, 4.0, 91.0), True)
     assert (f.ego_lane_offset_m, f.lead_lane_offset_m) == (pytest.approx(0.3), pytest.approx(-0.1))
-    # A format-1 file (before issue #3) has none of the new arrays.
-    with np.load(path) as z:
-        old = {k: z[k] for k in z.files if k not in ("ego_yaw_rate", "ego_pose", "lead_pose", "ego_lane_offset",
-                                                      "lead_lane_offset", "collision")}
-    np.savez_compressed(tmp_path / "v1.npz", **old)
-    f = Recording.load(tmp_path / "v1.npz").frames[0]
-    assert f.ego_yaw_rate_rps == 0.0 and not f.collision and math.isnan(f.ego_pose[0])
-
-
-# --- end to end on the synthetic Town06 bend -------------------------------------------------------
-
-OLD_BEHAVIOUR = {"path.use_yaw_rate": False, "fusion.urgent_confirm": False,
-                 "fusion.reinit_closer_after": 1000, "fusion.use_ego_accel": False}
-
-
-@pytest.fixture(scope="module")
-def curve_recordings():
-    return [generate("curve_stop", seed, load_config(), 30.0) for seed in (1, 2)]
-
-
-def critical_window(s):
-    first = np.where(s["gt_ttc"] < 2.5)[0][0]
-    contact = np.where(s["gt_gap"] < 3.0)[0][0]
-    return first, contact
-
-
-def test_curve_stop_scenario_is_the_issue(curve_recordings):
-    for rec in curve_recordings:
-        s = series(rec, replay(rec, load_config(), "fused"))
-        first, near = critical_window(s)
-        assert s["camera_gap"][first:near + 1].size and np.isnan(s["camera_gap"][first:near + 1]).all()   # camera blind
-        assert np.nanmin(s["gt_gap"]) < 1.5                                     # a near miss for the driver
-        old = series(rec, replay(rec, with_overrides(load_config(), OLD_BEHAVIOUR), "fused"))
-        assert not old["warning"][first - 20:near + 1].any()                    # before the fix: silent
-
-
-def test_curve_stop_fused_warns_in_time_and_stays_physical(curve_recordings):
-    cfg = load_config()
-    for rec in curve_recordings:
-        s = series(rec, replay(rec, cfg, "fused"))
-        first, near = critical_window(s)
-        assert s["warning"][first:near].any()                                   # warned before the gap was < 3 m
-        assert s["radar_only"][first:near].any()                                # ... on the radar alone
-        assert np.nanmin(s["est_gap"]) >= 0.0
-        err = np.abs(s["est_gap"] - s["gt_gap"])
-        assert np.nanmax(err) < 2.0                                             # never confirmed on the guardrail
-        rows, _ = evaluate_recording(rec, cfg, modes=("fused",))
-        assert rows[0]["false_warnings"] == 0 and rows[0]["missed"] == 0
-
-
-# --- camera height (the +2.5 m camera bias of the Town06 runs) -------------------------------------
-
-def test_calibrate_recovers_a_wrong_camera_height(tmp_path):
-    """Recordings measured the camera 0.3 m too high (car not yet resting on the road): the
-    ground-plane distance came out ~20% long. calibrate must suggest the true height (not the overhang),
-    and applying it must remove the bias."""
-    from svs.apps import calibrate
-    rec = generate("approach", 1, load_config(), 40.0)
-    rec.meta.camera_mount_height_m = 1.7                    # true: 1.4 (CameraConfig.z)
-    path = rec.save(tmp_path / "approach.npz")
-    suggest, checks = calibrate.run(load_config(), [path], tmp_path / "cal")
-    assert suggest["camera_perception.mount_height_m"] == pytest.approx(1.4, abs=0.05)
-    assert "camera_perception.bottom_to_rear_m" not in suggest   # lead-car property, never fitted
-    assert any("camera height" in c for c in checks)
-    fixed = with_overrides(load_config(), {k: v for k, v in suggest.items() if k.startswith("camera_perception")})
-    s = series(rec, replay(rec, fixed, "camera"))
-    err = s["camera_gap"] - s["gt_gap"]
-    assert abs(np.nanmedian(err)) < 0.3
-    again, checks = calibrate.run(fixed, [path], tmp_path / "cal2")
-    assert "camera_perception.mount_height_m" not in again   # consistent now
 
 
 # --- radar association with the track --------------------------------------------------------------

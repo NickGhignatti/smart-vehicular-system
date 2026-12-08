@@ -1,12 +1,9 @@
 """Vehicle detectors for the front camera.
 
-Every detector has the same interface: `detect(images) -> list[Detection]`, where
-`images` maps an image name to a numpy array ("rgb": HxWx3 BGR, "instance": HxWx4 BGRA)
-and `required_images` says which ones it needs.
-
 - InstanceSegmentationDetector: built on CARLA's `sensor.camera.instance_segmentation`.
-  It sees exactly which pixels belong to which vehicle (so occlusion is handled for free),
-  then adds pixel noise and random misses so it behaves like a real detector.
+  It sees exactly which pixels belong to which vehicle (so occlusion is handled for free).
+- ReplayDetector: adds pixel noise and random misses to those boxes, so they behave like a
+  real detector's.
 - YoloDetector: a pretrained YOLO on the RGB image (optional, needs `ultralytics`).
 """
 
@@ -81,13 +78,9 @@ def perturb_detections(detections, width, height, noise_px, miss_rate, rng, bord
 
 
 class InstanceSegmentationDetector:
-    required_images = ("instance",)
 
-    def __init__(self, min_pixels=40, noise_px=1.5, miss_rate=0.05, rng=None):
+    def __init__(self, min_pixels=40):
         self.min_pixels = min_pixels
-        self.noise_px = noise_px
-        self.miss_rate = miss_rate
-        self.rng = rng if rng is not None else np.random.default_rng()
 
     def clean_boxes(self, instance_bgra):
         """Exact box of every visible vehicle (only its visible pixels, so occlusion is handled)."""
@@ -103,11 +96,6 @@ class InstanceSegmentationDetector:
             detections.append(Detection(box, 1.0, label))
         return detections
 
-    def detect(self, images):
-        height, width = images["instance"].shape[:2]
-        return perturb_detections(self.clean_boxes(images["instance"]), width, height,
-                                  self.noise_px, self.miss_rate, self.rng)
-
 
 class ReplayDetector:
     """Detector for recorded runs: the boxes come with the frame (images["detections"]).
@@ -115,8 +103,6 @@ class ReplayDetector:
     Recordings store clean boxes; the same noise/miss model as the live detector is applied
     here, so the detector noise can be changed without re-running the simulator.
     """
-    required_images = ("detections",)
-
     def __init__(self, width, height, noise_px=0.0, miss_rate=0.0, rng=None):
         self.width = width
         self.height = height
@@ -130,7 +116,6 @@ class ReplayDetector:
 
 
 class YoloDetector:
-    required_images = ("rgb",)
     # COCO class ids.
     CLASSES = {2: "car", 5: "bus", 7: "truck"}
 
@@ -149,12 +134,3 @@ class YoloDetector:
             Detection(tuple(float(x) for x in xyxy), float(score), self.CLASSES[int(cls)])
             for xyxy, score, cls in zip(boxes.xyxy.cpu().numpy(), boxes.conf.cpu().numpy(), boxes.cls.cpu().numpy())
         ]
-
-
-def make_detector(cfg, rng=None):
-    """Build the detector named in CameraPerceptionConfig.detector."""
-    if cfg.detector == "instance":
-        return InstanceSegmentationDetector(cfg.instance_min_pixels, cfg.instance_noise_px, cfg.instance_miss_rate, rng)
-    if cfg.detector == "yolo":
-        return YoloDetector(cfg.yolo_model, cfg.yolo_confidence)
-    raise ValueError(f"Unknown detector {cfg.detector!r} (expected 'instance' or 'yolo')")

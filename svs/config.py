@@ -65,7 +65,6 @@ class CameraPerceptionConfig:
     sigma_car_width_m: float = 0.15
     sigma_px: float = 1.5              # TUNE: box-edge pixel noise of the detector in use
     # The lowest visible point of the lead is its rear tires, ahead of its rear bumper.
-    # TUNE: `python -m svs calibrate` reports the camera bias on an approach recording.
     bottom_to_rear_m: float = 0.9
     # Camera height above the road. 0 = use the height measured at the start of each run (stored in
     # the recording). TUNE: `calibrate` suggests it when the ground-plane error grows with distance
@@ -106,7 +105,6 @@ class RadarConfig:
 @dataclass(frozen=True)
 class RadarPerceptionConfig:
     # 1-sigma noise of RadarMeasurement, used as Kalman measurement noise.
-    # TUNE: fit from `python -m svs calibrate` on an approach recording.
     sigma_range_m: float = 0.15
     sigma_range_per_m: float = 0.005   # extra range sigma per meter of range
     sigma_rate_mps: float = 0.15
@@ -130,7 +128,7 @@ class RadarPerceptionConfig:
     # Only a vehicle-like radar target may confirm a fused track without the camera (FusionConfig.urgent_*).
     # Close in, the radar's vertical field of view cannot reach that high: the threshold drops
     # to half of what it can see (0.5 * range * tan(vertical_fov / 2)), always above the mount.
-    # TUNE: check `top` in `python -m svs sensors` on the real lead (expect > 0.1 m beyond ~3 m).
+    # TUNE: on the real lead the target top is above 0.1 m beyond ~3 m.
     vehicle_min_points: int = 4
     vehicle_min_top_m: float = 0.1
     vertical_fov_deg: float = 10.0     # same as RadarConfig.vertical_fov
@@ -228,7 +226,7 @@ class ControlConfig:
     emergency_ttc_s: float = 1.2
     max_jerk_mps3: float = 2.5
     # Acceleration -> pedals mapping for CARLA vehicles.
-    # TUNE: `python -m svs run --control acc` and compare commanded vs actual acceleration.
+    # TUNE: compare commanded vs actual acceleration in a run.
     throttle_per_mps2: float = 0.12    # from the run's pedal-mapping check on slow_jam (was 0.25: 2x too strong)
     throttle_bias: float = 0.15        # throttle needed to hold speed (rolling resistance)...
     throttle_per_mps: float = 0.025    # ...plus this per m/s (CARLA: 0.16 at 5 km/h, 0.49 at 50 km/h)

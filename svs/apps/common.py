@@ -1,18 +1,10 @@
-"""Helpers shared by the CLI apps: HUD drawing, video, mount geometry."""
+"""Helpers shared by the CLI apps: video, mount geometry."""
 
 import logging
 
 import cv2
 
 log = logging.getLogger(__name__)
-
-
-def draw_hud(frame_bgr, lines):
-    """Text block in the top-left corner, outlined so it stays readable on any background (Lab4 HUD)."""
-    for i, text in enumerate(lines):
-        y = 26 + 24 * i
-        cv2.putText(frame_bgr, text, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
-        cv2.putText(frame_bgr, text, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 1)
 
 
 def open_video_writer(path, fps, width, height):

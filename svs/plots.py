@@ -27,8 +27,7 @@ COLORS = {"fused": "#2a78d6", "radar": "#eb6834", "camera": "#1baf7a",
           "radar_raw": "#eb6834", "camera_raw": "#1baf7a"}
 LABELS = {"camera_raw": "camera raw", "radar_raw": "radar raw", "camera": "camera KF",
           "radar": "radar KF", "fused": "fused KF"}
-EVENT_LABELS = {"camera_occlusion": "camera occluded", "partial_occlusion": "partial occlusion",
-                "overtake": "car overtaking", "cut_in": "cut-in", "distraction": "driver distracted"}
+EVENT_LABELS = {"cut_in": "cut-in"}
 
 
 def _style(ax):
@@ -47,8 +46,6 @@ def _style(ax):
 def _shade_events(ax, events, label=False, span=100.0):
     last_label_end, row = -1e9, 0
     for start, end, kind, *_ in sorted(events, key=lambda e: e[0]):
-        if kind == "distraction":
-            continue
         ax.axvspan(start, end, color=GRID, alpha=0.7, linewidth=0)
         if label:
             # Stagger labels that would overlap the previous one.
@@ -131,13 +128,10 @@ def plot_run(recording, series_by_mode, path, ttc_on_s=2.5, label_ttc_s=2.5, tit
     ax.invert_yaxis()
     ax.grid(False)
     ax.set_xlabel("time [s]")
-    for start, end, kind, *_ in events:
-        if kind == "distraction":
-            ax.axvspan(start, end, color=GRID, alpha=0.5, linewidth=0)
 
     fig.suptitle(title or f"{recording.meta.scenario} (seed {recording.meta.seed}, {recording.meta.source})",
                  color=INK, fontsize=11, x=0.01, ha="left")
-    fig.text(0.01, 0.005, "gray bands: scripted events (warning strips: driver distracted); "
+    fig.text(0.01, 0.005, "gray bands: scripted events; "
              "strips: warning on (hatched = raw baseline); red = ground-truth TTC below the warning threshold",
              fontsize=7, color=MUTED)
     fig.tight_layout(rect=(0, 0.015, 1, 0.98))
