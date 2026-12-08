@@ -116,6 +116,14 @@ class DriverModel:
         return float(np.clip(a, -p.max_decel, p.max_accel))
 
 
+def human_accel(driver, speed, truth):
+    """Acceleration of the "human" ego driver (--driver idm); truth: LeadTruth or None."""
+    if truth is not None and truth.gap_m < 0.0:      # a car alongside, squeezing in: let it in
+        return -driver.p.comfort_decel
+    gap, lead_speed = (None, 0.0) if truth is None else (truth.gap_m, truth.lead_speed_mps)
+    return driver.accel(speed, gap, lead_speed)
+
+
 def follower_params(plan, i):
     """IDM parameters of queue car i (1 = right behind the leader): seeded, a bit different per car."""
     r = np.random.default_rng([plan.seed, i])

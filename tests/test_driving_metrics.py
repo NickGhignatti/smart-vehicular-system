@@ -99,3 +99,8 @@ def test_unknown_pedals_give_unknown_numbers():
     recording = drive(np.full(100, 5.0), brake=math.nan)
     m = driving_metrics(recording, CFG)
     assert math.isnan(m["brake_moving_pct"]) and math.isnan(m["safety_brakes"])
+
+
+def test_energy_per_km_needs_some_distance():
+    m = driving_metrics(drive(np.full(100, 0.4)), CFG)                   # 2 m
+    assert math.isnan(m["traction_kj_per_km"]) and m["distance_m"] == pytest.approx(2.0)

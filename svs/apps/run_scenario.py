@@ -28,13 +28,16 @@ import cv2
 import numpy as np
 
 from svs.apps.common import bumper_offset, camera_height_above_road, open_video_writer, settle
+from svs.apps.evaluate import write_csv
+from svs.control.acc import accel_to_pedals
 from svs.control.speed import AccelToSpeed, SpeedController
 from svs.data.recording import FrameData, Recording, RecordingMeta
+from svs.driving_metrics import driving_row
 from svs.hud import draw_warning_hud
 from svs.perception.detector import InstanceSegmentationDetector, YoloDetector
 from svs.pipeline import Pipeline
 from svs.scenarios import (ADJACENT_SLOTS, CUT_IN_DURATION_S, QUEUE_AHEAD, QUEUE_BEHIND, SLOW_SCENARIOS, DriverModel, DriverParams,
-                           follower_driver, make_scenario)
+                           follower_driver, human_accel, make_scenario)
 from svs.sim.ground_truth import lead_truth, nearest_lead_truth, speed_mps
 from svs.sim.sensors import SensorSync, image_to_bgr, image_to_bgra, radar_to_array, spawn_camera, spawn_radar
 from svs.sim.session import CarlaSession
@@ -86,7 +89,7 @@ def _weather(name):
 
 
 def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
-        detector_name=None, weather="ClearNoon", display=True, video=False):
+        detector_name=None, weather="ClearNoon", display=True, video=False, driver="acc", metrics=False):
     pcfg = cfg.camera_perception
     if detector_name:
         pcfg = dataclasses.replace(pcfg, detector=detector_name)
@@ -95,7 +98,8 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
     plan = make_scenario(scenario, seed, seconds, dt)
     rng = np.random.default_rng(seed)
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    out = cfg.output_dir / "recordings" / "carla" / f"{scenario}_{seed}_{stamp}.npz"
+    name = f"{scenario}_{seed}" + ("" if driver == "acc" else f"_{driver}")
+    out = cfg.output_dir / "recordings" / "carla" / f"{name}_{stamp}.npz"
     recording = None
     writer = None
 
@@ -134,12 +138,14 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
             camera_mount_height_m=camera_height_above_road(world, rgb_camera),
             camera_bumper_offset_m=bumper_offset(ego, cfg.camera.x),
             radar_bumper_offset_m=bumper_offset(ego, cfg.radar.x),
-            detector=pcfg.detector, events=list(plan.events),
+            detector=pcfg.detector, events=list(plan.events), driver=driver, radar=asdict(cfg.radar),
             notes=f"map={carla_map.name} weather={weather} mode={mode} "
                   f"carla={sim.client.get_server_version()}")
         log.info("Camera %.2f m above road; bumper offsets camera %.2f m, radar %.2f m",
                  meta.camera_mount_height_m, meta.camera_bumper_offset_m, meta.radar_bumper_offset_m)
         recording = Recording(meta)
+        # The same driver for every run of a seed, a different one from the traffic cars.
+        human = follower_driver(plan, 300) if driver == "idm" else None
         pipeline = Pipeline(cfg, meta, mode, seed=seed)
         if video:
             writer = open_video_writer(out.with_suffix(".mp4"), 1.0 / dt, cfg.camera.width, cfg.camera.height)
@@ -228,11 +234,17 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
 
                 # --- ego ---
                 throttle, brake = result.command.throttle, result.command.brake
+                if human is not None:       # same acceleration -> pedals mapping as our controller
+                    accel = human_accel(human, ego_v, truth)
+                    standing = ego_v < 0.1 and accel <= 0.0
+                    throttle, brake = (0.0, 0.6) if standing else accel_to_pedals(accel, cfg.control, ego_v)
                 if truth is not None and truth.gap_m < SAFETY_GAP_M and ego_v > 0.1:
                     throttle, brake = 0.0, 1.0
                     safety_brakes += 1
+                    frame_data.safety_brake = True
                 if contacts:    # post-collision brake (as on real cars): after any contact, brake and stay stopped
                     throttle, brake = 0.0, 1.0
+                frame_data.throttle, frame_data.brake = throttle, brake
                 ego.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=ego_lane.steer()))
                 follow_spectator(sim.spectator, ego.get_transform())
 
@@ -269,6 +281,11 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
             if recording is not None and len(recording):
                 recording.save(out)
                 log.info("Recording (%d frames, %.0f s) saved to %s", len(recording), recording.duration_s, out)
+                if metrics:
+                    row = driving_row(recording, cfg)
+                    write_csv([row], out.with_name(out.stem + "_driving.csv"))
+                    for key, value in row.items():
+                        log.info("  %-22s %s", key, f"{value:.2f}" if isinstance(value, float) else value)
             if safety_brakes:
                 log.warning("Safety brake used on %d frames (ground-truth gap < %.1f m)", safety_brakes, SAFETY_GAP_M)
             if contacts:

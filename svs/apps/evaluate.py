@@ -2,6 +2,7 @@
 
 Outputs in --out:
 - metrics.csv       one row per (recording, mode)
+- driving.csv       one row per recording: comfort, safety and energy of the drive
 - summary.csv/.md   aggregated per mode (the comparison table of the report)
 - summary.png       bar charts across modes
 - <recording>.png   timeline of every recording (gap, closing speed, TTC, warnings)
@@ -12,6 +13,7 @@ import logging
 import math
 
 from svs.data.recording import Recording
+from svs.driving_metrics import driving_row
 from svs.evaluation import evaluate_recording, summarize
 from svs.fusion.tracker import MODES
 from svs.plots import plot_run, plot_summary
@@ -51,9 +53,10 @@ def markdown_table(summary):
 
 def run(cfg, paths, out_dir, modes=MODES, plots=True):
     out_dir.mkdir(parents=True, exist_ok=True)
-    rows = []
+    rows, driving = [], []
     for path in paths:
         recording = Recording.load(path)
+        driving.append(driving_row(recording, cfg))
         rec_rows, series = evaluate_recording(recording, cfg, modes)
         rows.extend(rec_rows)
         for row in rec_rows:
@@ -64,6 +67,7 @@ def run(cfg, paths, out_dir, modes=MODES, plots=True):
 
     summary = summarize(rows)
     write_csv(rows, out_dir / "metrics.csv")
+    write_csv(driving, out_dir / "driving.csv")
     write_csv(summary, out_dir / "summary.csv")
     table = markdown_table(summary)
     (out_dir / "summary.md").write_text(

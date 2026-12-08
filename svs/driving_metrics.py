@@ -15,6 +15,7 @@ from svs.evaluation import segments
 SMOOTHING_S = 0.5            # moving average on the speed: CARLA physics shakes from frame to frame
 CYCLE_ACCEL_MPS2 = 0.2       # smaller accelerations are neither "accelerating" nor "braking"
 MOVING_MPS = 0.1
+MIN_DISTANCE_M = 10.0        # per-km figures of a car that barely moved mean nothing
 # A real mid-size saloon (Tesla Model 3), because CARLA's own resistances are unrealistic.
 MASS_KG, ROLLING_COEFFICIENT, DRAG_AREA_M2 = 1850.0, 0.010, 0.51
 GRAVITY_MPS2, AIR_DENSITY_KGPM3 = 9.81, 1.2
@@ -84,7 +85,7 @@ def energy_metrics(recording, cfg):
     dt = recording.meta.dt
     speed, accel = _speed_accel(recording)
     distance = float(np.sum(speed) * dt)
-    if distance < 1.0:
+    if distance < MIN_DISTANCE_M:
         return {"distance_m": distance, "traction_kj_per_km": math.nan, "braked_kj_per_km": math.nan}
     resistance = MASS_KG * GRAVITY_MPS2 * ROLLING_COEFFICIENT + 0.5 * AIR_DENSITY_KGPM3 * DRAG_AREA_M2 * speed ** 2
     force = MASS_KG * accel + np.where(speed > MOVING_MPS, resistance, 0.0)
@@ -97,6 +98,15 @@ def energy_metrics(recording, cfg):
 
 
 METRIC_GROUPS = {"comfort": comfort_metrics, "safety": safety_metrics, "energy": energy_metrics}
+
+
+def driving_row(recording, cfg):
+    """One table row: which run (scenario, driver, sensors) and its driving metrics."""
+    meta = recording.meta
+    return {"recording": f"{meta.scenario}_{meta.seed}", "scenario": meta.scenario, "driver": meta.driver,
+            "camera_width": meta.camera.get("width", math.nan),
+            "radar_points_per_s": meta.radar.get("points_per_second", math.nan),
+            **driving_metrics(recording, cfg)}
 
 
 def driving_metrics(recording, cfg):
