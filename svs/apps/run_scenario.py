@@ -132,7 +132,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
             camera_mount_height_m=camera_height_above_road(world, rgb_camera),
             camera_bumper_offset_m=bumper_offset(ego, cfg.camera.x),
             radar_bumper_offset_m=bumper_offset(ego, cfg.radar.x),
-            detector=pcfg.detector, events=list(plan.events), replay_events=True,
+            detector=pcfg.detector, events=list(plan.events),
             notes=f"map={carla_map.name} weather={weather} mode={mode} "
                   f"carla={sim.client.get_server_version()}")
         log.info("Camera %.2f m above road; bumper offsets camera %.2f m, radar %.2f m",

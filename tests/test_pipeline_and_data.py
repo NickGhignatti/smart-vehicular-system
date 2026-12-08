@@ -10,7 +10,6 @@ from svs.config import RadarPerceptionConfig, load_config, with_overrides
 from svs.control.speed import AccelToSpeed, SpeedController
 from svs.data.recording import FrameData, Recording, RecordingMeta
 from svs.perception.detector import Detection, ReplayDetector, perturb_detections
-from svs.perception.occlusion import apply_camera_events
 from svs.perception.radar import extract_radar_measurements
 from svs.perception.radar_noise import RadarDegrader
 from svs.pipeline import Pipeline, replay
@@ -31,7 +30,7 @@ def make_meta(**kw):
 
 
 def test_recording_roundtrip(tmp_path):
-    rec = Recording(make_meta(events=[[1.0, 2.0, "camera_occlusion", 0.0]]))
+    rec = Recording(make_meta(events=[[1.0, 2.0, "cut_in"]]))
     rec.append(FrameData(1, 0.0, 5.0, [Detection((1, 2, 3, 4), 0.9, "car")],
                          np.array([[10.0, 0.1, 0.0, -1.0]]), LeadTruth(9.0, 0.1, -1.0, 5.0, 4.0, 9.0)))
     rec.append(FrameData(2, 0.05, 5.0, [], np.empty((0, 4)), None))
@@ -95,15 +94,6 @@ def test_radar_ghost_hijacks_nearest_cluster():
         out = deg.apply(lead_points(depth=45.0, closing=0.0), 8.0, 0.05)
     m = extract_radar_measurements(out)
     assert m.range_m < 41 and m.range_rate_mps < -7
-
-
-def test_camera_occlusion_events():
-    dets = [Detection((300.0, 150.0, 340.0, 190.0), 1.0, "car"), Detection((10.0, 150.0, 60.0, 190.0), 1.0, "car")]
-    events = [[1.0, 2.0, "camera_occlusion", 0.0], [3.0, 4.0, "partial_occlusion", 0.5]]
-    assert apply_camera_events(dets, events, 1.5, 640) == []
-    partial = apply_camera_events(dets, events, 3.5, 640)
-    assert partial[0].box == (300.0, 150.0, 320.0, 190.0) and partial[1] == dets[1]   # only the central box
-    assert apply_camera_events(dets, events, 5.0, 640) == dets
 
 
 # --- speed control --------------------------------------------------------------------

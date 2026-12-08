@@ -28,7 +28,7 @@ def test_run_app_saves_a_usable_recording(cfg, scenario):
     path = run_scenario.run(cfg, scenario=scenario, seed=3, seconds=8.0,
                             mode="fused", display=False, video=True)
     rec = Recording.load(path)
-    assert rec.meta.source == "carla" and rec.meta.replay_events
+    assert rec.meta.source == "carla"
     assert len(rec) >= int(8.0 / rec.meta.dt) - 1
     assert sum(len(f.detections) for f in rec) > 0                        # the instance camera saw the lead
     assert sum(len(f.radar_points) for f in rec) > 0

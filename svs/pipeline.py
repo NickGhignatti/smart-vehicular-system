@@ -28,7 +28,6 @@ from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.camera_tracker import CameraMeasurement, FrontCameraTracker
 from svs.perception.cut_in import CutInWatch
 from svs.perception.detector import ReplayDetector
-from svs.perception.occlusion import apply_camera_events
 from svs.perception.radar import RadarMeasurement, adjacent_lane_objects, radar_clusters
 from svs.perception.radar_noise import RadarDegrader
 
@@ -87,11 +86,8 @@ class Pipeline:
         dt = self.meta.dt if dt is None else dt
         cfg = self.cfg
 
-        detections = frame.detections
-        if self.meta.replay_events:
-            detections = apply_camera_events(detections, self.meta.events, frame.timestamp, self.camera_model.width)
         curvature = path_curvature(frame.ego_yaw_rate_rps, frame.ego_speed_mps, cfg.path)
-        camera = self.camera_tracker.update(frame.frame, frame.timestamp, {"detections": detections}, curvature)
+        camera = self.camera_tracker.update(frame.frame, frame.timestamp, {"detections": frame.detections}, curvature)
         cut_in = self.cut_in.update(dt, self.camera_tracker.detections, self.camera_tracker.lead,
                                     frame.ego_speed_mps, frame.ego_yaw_rate_rps)
         points = self.radar_degrader.apply(frame.radar_points, frame.ego_speed_mps, dt)

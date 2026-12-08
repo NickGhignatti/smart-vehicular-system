@@ -27,8 +27,7 @@ COLORS = {"fused": "#2a78d6", "radar": "#eb6834", "camera": "#1baf7a",
           "radar_raw": "#eb6834", "camera_raw": "#1baf7a"}
 LABELS = {"camera_raw": "camera raw", "radar_raw": "radar raw", "camera": "camera KF",
           "radar": "radar KF", "fused": "fused KF"}
-EVENT_LABELS = {"camera_occlusion": "camera occluded", "partial_occlusion": "partial occlusion",
-                "overtake": "car overtaking", "cut_in": "cut-in"}
+EVENT_LABELS = {"cut_in": "cut-in"}
 
 
 def _style(ax):
