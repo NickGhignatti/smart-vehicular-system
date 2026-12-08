@@ -21,26 +21,6 @@ def cfg(monkeypatch, tmp_path):
     return dataclasses.replace(load_config(), output_dir=tmp_path, sensor_timeout=0.5)
 
 
-def test_check_app(cfg):
-    from svs.apps import check
-    check.run(cfg)
-
-
-def test_sensors_app(cfg):
-    from svs.apps import sensor_check
-    sensor_check.run(cfg, seconds=2.0, display=False)
-    assert fake_carla.FakeClient.world.actors == []                      # everything destroyed
-    assert fake_carla.FakeClient.world.settings.synchronous_mode is False   # settings restored
-
-
-def test_camera_app_logs_csv(cfg):
-    from svs.apps import camera_check
-    camera_check.run(cfg, seconds=3.0, display=False)
-    (csv_file,) = (cfg.output_dir / "logs").glob("camera_check_*.csv")
-    rows = csv_file.read_text().splitlines()
-    assert len(rows) > 10 and "cam_gap_m" in rows[0]
-
-
 @pytest.mark.parametrize("scenario,control", [("stop_and_go", "warn"), ("approach", "warn"),
                                               ("cut_in", "warn"), ("occlusion", "acc")])
 def test_run_app_saves_a_usable_recording(cfg, scenario, control):

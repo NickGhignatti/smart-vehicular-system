@@ -1,9 +1,6 @@
 """Command-line entrypoint: `python -m svs <command>`.
 
 Simulator commands (need a CARLA server):
-  check       read-only connection check
-  sensors     ego + parked lead, camera and radar vs ground truth (smoke test)
-  camera      camera lead detection + distance vs ground truth, CSV log
   run         a scenario with the full pipeline live: HUD, warning, optional ACC; saves a recording
 
 Offline commands (no simulator):
@@ -70,20 +67,6 @@ def build_parser():
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("check", help="read-only connection check")
-
-    sensors = sub.add_parser("sensors", help="camera + radar smoke test with ground truth")
-    sensors.add_argument("--seconds", type=float, default=40.0, help="simulated duration")
-    sensors.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
-    sensors.add_argument("--lateral", type=float, default=0.0, help="lead lateral offset in m (+ = right of lane centre)")
-    sensors.add_argument("--record", action="store_true", help="save the HUD video to OUTPUT_DIR")
-
-    camera = sub.add_parser("camera", help="camera lead detection + distance vs ground truth")
-    camera.add_argument("--seconds", type=float, default=60.0, help="simulated duration")
-    camera.add_argument("--detector", choices=("instance", "yolo"), help="override CameraPerceptionConfig.detector")
-    camera.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
-    camera.add_argument("--record", action="store_true", help="save the HUD video to OUTPUT_DIR")
-
     run = sub.add_parser("run", help="scenario with the live pipeline; saves a recording for evaluate")
     run.add_argument("--scenario", choices=[s for s in SCENARIOS if s not in SYNTH_ONLY], default="stop_and_go")
     run.add_argument("--seed", type=int, default=None, help="scenario seed (default: SEED from .env)")
@@ -149,23 +132,10 @@ def main(argv=None):
     log = logging.getLogger("svs")
     out = cfg.output_dir
 
-    if args.command in ("check", "sensors", "camera", "run"):
+    if args.command == "run":
         log.info("Target server %s:%d", cfg.carla.host, cfg.carla.port)
     try:
-        if args.command == "check":
-            from svs.apps import check
-            check.run(cfg)
-        elif args.command == "sensors":
-            from svs.apps import sensor_check
-            record_path = out / "videos" / "sensor_check.mp4" if args.record else None
-            sensor_check.run(cfg, seconds=args.seconds, display=not args.no_display, record_path=record_path,
-                             lateral_offset_m=args.lateral)
-        elif args.command == "camera":
-            from svs.apps import camera_check
-            record_path = out / "videos" / "camera_check.mp4" if args.record else None
-            camera_check.run(cfg, seconds=args.seconds, display=not args.no_display, record_path=record_path,
-                             detector_name=args.detector)
-        elif args.command == "run":
+        if args.command == "run":
             from svs.apps import run_scenario
             run_scenario.run(cfg, scenario=args.scenario, seed=cfg.seed if args.seed is None else args.seed,
                              seconds=args.seconds, mode=args.mode, control=args.control,
@@ -187,7 +157,7 @@ def main(argv=None):
     except RuntimeError as err:
         # carla raises RuntimeError for timeouts / unreachable server.
         log.error("%s", err)
-        if args.command in ("check", "sensors", "camera", "run"):
+        if args.command == "run":
             log.error("Is the simulator running and reachable at %s:%d? Check .env.", cfg.carla.host, cfg.carla.port)
         return 1
     return 0
