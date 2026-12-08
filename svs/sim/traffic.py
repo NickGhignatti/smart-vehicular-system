@@ -202,10 +202,10 @@ def _max_steer_angle_deg(vehicle, default=70.0):
         return default
 
 
-def spawn_in_lane(world, blueprint, reference_wp, offset_m, lane_wp=None, speed_mps=0.0, lift=0.3):
+def spawn_in_lane(world, blueprint, reference_wp, offset_m, lane_wp=None, lift=0.3):
     """Spawn `blueprint` offset_m ahead (negative: behind) of reference_wp, in lane_wp's lane.
 
-    Starts at speed_mps along the lane. Returns the actor or None.
+    Returns the actor or None.
     """
     base = lane_wp or reference_wp
     candidates = base.next(offset_m) if offset_m > 0 else base.previous(-offset_m) if offset_m < 0 else [base]
@@ -213,8 +213,5 @@ def spawn_in_lane(world, blueprint, reference_wp, offset_m, lane_wp=None, speed_
         tf = carla.Transform(wp.transform.location + carla.Location(z=lift), wp.transform.rotation)
         actor = world.try_spawn_actor(blueprint, tf)
         if actor is not None:
-            if speed_mps > 0:
-                fwd = wp.transform.get_forward_vector()
-                actor.set_target_velocity(carla.Vector3D(fwd.x * speed_mps, fwd.y * speed_mps, 0.0))
             return actor
     return None

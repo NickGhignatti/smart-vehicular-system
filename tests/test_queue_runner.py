@@ -8,7 +8,7 @@ import pytest
 
 from svs.apps import run_scenario
 from svs.config import load_config
-from svs.scenarios import HIGHWAY_AHEAD, HIGHWAY_BEHIND, make_scenario
+from svs.scenarios import QUEUE_AHEAD, QUEUE_BEHIND
 from svs.sim.spawn import spawn_column
 from tests import fake_carla
 
@@ -46,13 +46,12 @@ def lane_gaps(frame, lane_y=0.0):
     return [a[0] - b[0] - FAKE_CAR_LENGTH_M for a, b in zip(cars, cars[1:])]
 
 
-def test_spawn_column_places_the_cars_front_to_back_at_speed():
+def test_spawn_column_places_the_cars_front_to_back():
     world = fake_carla.FakeWorld()
-    ego, column, _ = spawn_column(world, random.Random(1), n_ahead=4, gap_m=9.5, straight_len_m=150.0, speed_mps=6.0)
+    ego, column, _ = spawn_column(world, random.Random(1), n_ahead=4, gap_m=9.5)
     xs = [c.x for c in column]
-    assert xs == sorted(xs, reverse=True)                                  # column[0] is the leader, column[-1] is next to the ego
+    assert xs == sorted(xs, reverse=True)                                  # column[0] is the leader
     assert all(abs(a - b - 9.5) < 1e-6 for a, b in zip(xs, [*xs[1:], ego.x]))
-    assert all(car.v == 6.0 for car in (ego, *column))
 
 
 def test_spawn_column_cleans_up_when_the_road_is_too_short():
@@ -66,7 +65,7 @@ def test_spawn_column_cleans_up_when_the_road_is_too_short():
 def test_queue_fills_the_lanes_without_collisions(cfg, frames, scenario):
     run(cfg, scenario, 1, 30.0)
     first = frames[1]
-    assert sum(abs(c[1]) < 1.0 for c in first) == 1 + HIGHWAY_AHEAD + HIGHWAY_BEHIND
+    assert sum(abs(c[1]) < 1.0 for c in first) == 1 + QUEUE_AHEAD + QUEUE_BEHIND
     assert sum(abs(c[1] - 3.5) < 1.0 for c in first) == 3                  # a short queue in the adjacent lane
     assert min(min(lane_gaps(f)) for f in frames) > 0.3
     assert min(min(lane_gaps(f, 3.5)) for f in frames) > 0.3
@@ -85,13 +84,7 @@ def test_cut_in_takes_a_car_from_the_adjacent_queue(cfg, frames, caplog, scenari
 
 def test_cut_in_waits_for_a_moving_gap():
     from types import SimpleNamespace as NS
-    event = make_scenario("slow_cut_in", 3).events_of("cut_in")[0]
-    gap = lambda g, v_lead=5.0: NS(gap_m=g, lead_speed_mps=v_lead)
-    t = event.t_start + 1.0
-    assert run_scenario._cut_in_gap(t, event, gap(14.0), 5.0) == 14.0
-    assert run_scenario._cut_in_gap(event.t_start - 1.0, event, gap(14.0), 5.0) is None   # not yet
-    assert run_scenario._cut_in_gap(t, event, gap(14.0), 0.5) is None                     # standing queue
-    assert run_scenario._cut_in_gap(t, event, gap(6.0), 5.0) is None                      # no room
-    assert run_scenario._cut_in_gap(t, event, None, 5.0) is None                          # nothing ahead
-    assert run_scenario._cut_in_gap(t, event, gap(5.8), 1.5, slow=True) == 5.8            # slow queue: squeezes in
-    assert run_scenario._cut_in_gap(t, event, gap(5.0), 1.5, slow=True) is None           # a car does not fit
+    assert run_scenario._cut_in_gap(NS(gap_m=5.8), 1.5) == 5.8
+    assert run_scenario._cut_in_gap(NS(gap_m=5.8), 0.2) is None     # standing queue
+    assert run_scenario._cut_in_gap(NS(gap_m=5.0), 1.5) is None     # a car does not fit
+    assert run_scenario._cut_in_gap(None, 1.5) is None              # nothing ahead

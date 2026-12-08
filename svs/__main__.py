@@ -50,7 +50,7 @@ def build_parser():
     sub = parser.add_subparsers(dest="command", required=True)
 
     run = sub.add_parser("run", help="scenario with the live pipeline; saves a recording for evaluate")
-    run.add_argument("--scenario", choices=SCENARIOS, default="stop_and_go")
+    run.add_argument("--scenario", choices=SCENARIOS, default="slow_jam")
     run.add_argument("--seed", type=int, default=None, help="scenario seed (default: SEED from .env)")
     run.add_argument("--seconds", type=float, default=90.0, help="simulated duration")
     run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by the controller")

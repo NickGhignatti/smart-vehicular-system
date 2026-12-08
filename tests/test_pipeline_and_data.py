@@ -14,7 +14,6 @@ from svs.perception.occlusion import apply_camera_events
 from svs.perception.radar import extract_radar_measurements
 from svs.perception.radar_noise import RadarDegrader
 from svs.pipeline import Pipeline, replay
-from svs.scenarios import make_scenario
 from svs.sim.ground_truth import LeadTruth
 from tests.synthetic import following_recording
 
@@ -107,18 +106,7 @@ def test_camera_occlusion_events():
     assert apply_camera_events(dets, events, 5.0, 640) == dets
 
 
-# --- scenarios and drivers --------------------------------------------------------------------
-
-def test_scenarios_are_deterministic_and_plausible():
-    a, b = make_scenario("stop_and_go", 7), make_scenario("stop_and_go", 7)
-    assert np.array_equal(a.lead_speed, b.lead_speed) and a.events == b.events
-    assert a.lead_speed.min() == 0.0 and 6.0 < a.lead_speed.max() <= 8.3
-    assert np.max(np.abs(np.diff(a.lead_speed))) / a.dt <= 3.5 + 1e-9      # bounded accelerations
-    assert make_scenario("occlusion", 7).events_of("camera_occlusion") or make_scenario("occlusion", 7).events_of("partial_occlusion")
-    assert make_scenario("cut_in", 7).events_of("cut_in")
-    with pytest.raises(ValueError):
-        make_scenario("highway", 1)
-
+# --- speed control --------------------------------------------------------------------
 
 def test_speed_controller_and_reference():
     ctrl = SpeedController()

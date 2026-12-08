@@ -22,7 +22,7 @@ def cfg(monkeypatch, tmp_path):
     return dataclasses.replace(load_config(), output_dir=tmp_path, sensor_timeout=0.5)
 
 
-@pytest.mark.parametrize("scenario", ["stop_and_go", "occlusion"])
+@pytest.mark.parametrize("scenario", ["slow_jam", "fast_jam"])
 def test_run_app_saves_a_usable_recording(cfg, scenario):
     from svs.apps import run_scenario
     path = run_scenario.run(cfg, scenario=scenario, seed=3, seconds=8.0,
@@ -40,7 +40,7 @@ def test_run_app_saves_a_usable_recording(cfg, scenario):
 
 def test_evaluate_on_fake_recording(cfg):
     from svs.apps import evaluate, run_scenario
-    path = run_scenario.run(cfg, scenario="stop_and_go", seed=1, seconds=20.0, display=False)
+    path = run_scenario.run(cfg, scenario="fast_jam", seed=1, seconds=20.0, display=False)
     summary = evaluate.run(cfg, [path], cfg.output_dir / "report", plots=True)
     fused = next(r for r in summary if r["mode"] == "fused")
     assert fused["availability"] > 0.8 and fused["gap_rmse_m"] < 1.5
