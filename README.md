@@ -53,7 +53,6 @@ Examples:
 ```bash
 python -m svs run --scenario slow_jam --seed 1
 python -m svs run --scenario slow_jam --seed 1 --metrics            # + comfort / safety / energy of the drive
-python -m svs run --scenario slow_jam --seed 1 --driver idm --metrics   # human stand-in, for comparison
 python -m svs run --scenario fast_cut_in --seed 2 --mode camera --video
 python -m svs -v run --scenario slow_cut_in --seed 1 --no-display   # -v: position of the car cutting in
 python -m svs evaluate outputs/recordings/carla                     # all recordings in a folder

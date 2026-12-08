@@ -44,11 +44,11 @@ def test_recording_roundtrip(tmp_path):
     assert b.truth is None and b.detections == [] and b.radar_points.shape == (0, 4)
 
 
-def test_recording_keeps_pedals_and_driver(tmp_path):
-    rec = Recording(make_meta(driver="idm", radar={"points_per_second": 6000}))
+def test_recording_keeps_pedals_and_radar_settings(tmp_path):
+    rec = Recording(make_meta(radar={"points_per_second": 6000}))
     rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4)), throttle=0.3, brake=0.1, safety_brake=True))
     loaded = Recording.load(rec.save(tmp_path / "r.npz"))
-    assert loaded.meta.driver == "idm" and loaded.meta.radar == {"points_per_second": 6000}
+    assert loaded.meta.radar == {"points_per_second": 6000}
     frame = loaded.frames[0]
     assert (frame.throttle, frame.brake, frame.safety_brake) == (0.3, 0.1, True)
 

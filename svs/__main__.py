@@ -63,8 +63,6 @@ def build_parser():
     run.add_argument("--weather", default="ClearNoon", help="carla.WeatherParameters preset (Lab2), e.g. HardRainNoon")
     run.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
     run.add_argument("--video", action="store_true", help="also save the HUD video (demo deliverable)")
-    run.add_argument("--driver", choices=("acc", "idm"), default="acc",
-                     help="who drives the ego: our controller, or a human stand-in (IDM on the true gap)")
     run.add_argument("--metrics", action="store_true", help="print and save comfort / safety / energy metrics")
 
     evaluate = sub.add_parser("evaluate", help="metrics + figures for recordings, all modes")
@@ -120,7 +118,7 @@ def main(argv=None):
                              seconds=args.seconds, mode=args.mode,
                              detector_name=args.detector, weather=args.weather,
                              display=not args.no_display, video=args.video,
-                             driver=args.driver, metrics=args.metrics)
+                             metrics=args.metrics)
         elif args.command == "evaluate":
             from svs.apps import evaluate
             evaluate.run(cfg, _recordings(args.recordings), args.out or out / "report", args.modes,

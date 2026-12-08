@@ -338,16 +338,13 @@ system's warning threshold, so changing the threshold cannot "move the goalposts
 ### Driving quality — `svs/driving_metrics.py`
 
 `run --metrics` and `evaluate` score how the ego was driven, up to the first contact:
-- **comfort**: RMS jerk, 95th-percentile deceleration, accelerate-to-brake cycles per minute, share of
+- **comfort**: acceleration compared with the lead's (RMS ratio, below 1 = the ego damps the queue
+  wave), RMS jerk, 95th-percentile deceleration, accelerate-to-brake cycles per minute, share of
   moving time on the brake, mean gap (speed smoothed over 0.5 s first);
 - **safety**: contacts, minimum TTC, time below the critical TTC, safety-brake interventions;
 - **energy**: energy at the wheels and energy braked away per km, for a real saloon (1850 kg) driving
   the recorded speed. CARLA slows a released car much harder than a real one, so part of what is
   coasting in CARLA counts as braking here.
-
-`--driver idm` gives the comparison: an IDM "human" on the true gap, with a reaction delay, using
-the same acceleration -> pedals mapping as our controller.
-
 ## 15. Reading the figures
 
 Each timeline from `evaluate` (`outputs/report/<recording>.png`) shows:

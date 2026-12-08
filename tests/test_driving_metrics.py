@@ -14,15 +14,16 @@ CFG = load_config()
 DT = 0.05
 
 
-def drive(speeds, brake=0.0, gaps=None, rates=None, collisions=(), safety=()):
+def drive(speeds, brake=0.0, gaps=None, rates=None, collisions=(), safety=(), lead=0.0):
     """A recording where the ego follows the speed profile `speeds` (m/s, one per frame)."""
     n = len(speeds)
     brakes = np.broadcast_to(brake, n)
     gaps = np.broadcast_to(10.0 if gaps is None else gaps, n)
     rates = np.broadcast_to(0.0 if rates is None else rates, n)
+    leads = np.broadcast_to(lead, n)
     recording = Recording(RecordingMeta("synthetic", "test", 1, DT, {}, 1.4, 0.6, 0.4))
     for i, speed in enumerate(speeds):
-        truth = LeadTruth(float(gaps[i]), 0.0, float(rates[i]), float(speed), 0.0,
+        truth = LeadTruth(float(gaps[i]), 0.0, float(rates[i]), float(speed), float(leads[i]),
                           time_to_collision(float(gaps[i]), float(rates[i])))
         recording.append(FrameData(i, i * DT, float(speed), [], np.empty((0, 4)), truth, collision=i in collisions,
                                    throttle=0.0, brake=float(brakes[i]), safety_brake=i in safety))
@@ -104,3 +105,23 @@ def test_unknown_pedals_give_unknown_numbers():
 def test_energy_per_km_needs_some_distance():
     m = driving_metrics(drive(np.full(100, 0.4)), CFG)                   # 2 m
     assert math.isnan(m["traction_kj_per_km"]) and m["distance_m"] == pytest.approx(2.0)
+
+
+def wave(amplitude):
+    return 5.0 - amplitude * np.cos(2 * math.pi * seconds(30.0) / 10.0)
+
+
+def test_half_the_speed_wave_of_the_lead_is_half_its_acceleration():
+    m = driving_metrics(drive(wave(1.0), lead=wave(2.0)), CFG)
+    assert m["accel_vs_lead"] == pytest.approx(0.5, abs=0.01)
+
+
+def test_a_new_lead_is_not_an_acceleration_of_the_old_one():
+    first = np.arange(600) < 300
+    m = driving_metrics(drive(wave(2.0), lead=wave(2.0) + np.where(first, 0.0, 3.0),
+                              gaps=np.where(first, 10.0, 6.0)), CFG)
+    assert m["accel_vs_lead"] == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_lead_at_steady_speed_gives_no_ratio():
+    assert math.isnan(driving_metrics(drive(wave(1.0), lead=5.0), CFG)["accel_vs_lead"])

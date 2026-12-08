@@ -1,13 +1,9 @@
 """Queue scenarios: leader profile and IDM column (no CARLA needed)."""
 
-import math
-
 import numpy as np
 import pytest
 
-from svs.scenarios import (SCENARIOS, DriverModel, DriverParams, follower_driver, follower_params, human_accel,
-                           make_scenario)
-from svs.sim.ground_truth import LeadTruth
+from svs.scenarios import (SCENARIOS, follower_driver, follower_params, make_scenario)
 
 CAR_LENGTH_M = 4.5
 CARS = 3
@@ -80,9 +76,3 @@ def test_fast_jam_is_the_same_queue_a_bit_looser():
     assert np.nanmin(gaps) > 1.5 and np.nanmax(gaps) < 15.0
     starts = starts_per_car(speeds)
     assert max(starts) <= starts[0] + 1
-
-
-def test_human_brakes_gently_for_a_car_alongside():
-    driver = DriverModel(DriverParams(time_gap=1.0, min_gap=1.5, max_accel=0.8, comfort_decel=1.2), 0.05)
-    assert human_accel(driver, 3.0, LeadTruth(-0.8, 2.0, 0.0, 3.0, 3.0, math.inf)) == -1.2
-    assert human_accel(driver, 3.0, None) > 0.0

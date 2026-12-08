@@ -44,7 +44,6 @@ class RecordingMeta:
     # Time windows [t_start, t_end, kind] of scripted events (cut-in), used to annotate plots.
     events: list = field(default_factory=list)
     notes: str = ""
-    driver: str = "acc"              # who drove the ego: "acc" (ours) or "idm" (human stand-in)
     radar: dict = field(default_factory=dict)      # RadarConfig fields of the run
 
 

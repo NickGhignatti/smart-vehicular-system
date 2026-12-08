@@ -1,7 +1,7 @@
 """How the ego was driven: comfort, safety and energy of one recording.
 
 Everything is computed from the recorded speed, pedals, collision sensor and ground truth, the
-same way for every driver. Comfort and energy stop at the first contact (the runner then slams
+same way for every run. Comfort and energy stop at the first contact (the runner then slams
 the brake and stays put). A negative gap is a car alongside, not a lead: it is ignored.
 Add a metric to its group; add a group to METRIC_GROUPS.
 """
@@ -16,24 +16,30 @@ SMOOTHING_S = 0.5            # moving average on the speed: CARLA physics shakes
 CYCLE_ACCEL_MPS2 = 0.2       # smaller accelerations are neither "accelerating" nor "braking"
 MOVING_MPS = 0.1
 MIN_DISTANCE_M = 10.0        # per-km figures of a car that barely moved mean nothing
+NEW_LEAD_JUMP_M = 1.0        # a gap that jumps this much in one frame belongs to another car
 # A real mid-size saloon (Tesla Model 3), because CARLA's own resistances are unrealistic.
 MASS_KG, ROLLING_COEFFICIENT, DRAG_AREA_M2 = 1850.0, 0.010, 0.51
 GRAVITY_MPS2, AIR_DENSITY_KGPM3 = 9.81, 1.2
 
 
-def _speed_accel(recording):
-    """Smoothed speed and its derivative, up to the first contact."""
-    dt = recording.meta.dt
-    speed = np.array([f.ego_speed_mps for f in recording], dtype=float)
-    hits = np.flatnonzero([f.collision for f in recording])
-    if len(hits):
-        speed = speed[:hits[0]]
+def _smooth_and_derive(speed, dt):
     width = max(1, int(round(SMOOTHING_S / dt)))
     if len(speed) <= width:
         return speed[:0], speed[:0]
     padded = np.pad(speed, (width // 2, width - 1 - width // 2), mode="edge")
     smooth = np.convolve(padded, np.ones(width) / width, mode="valid")
     return smooth, np.gradient(smooth, dt)
+
+
+def _frames_before_contact(recording):
+    hits = np.flatnonzero([f.collision for f in recording])
+    return int(hits[0]) if len(hits) else len(recording)
+
+
+def _speed_accel(recording):
+    """Smoothed ego speed and its derivative, up to the first contact."""
+    speed = np.array([f.ego_speed_mps for f in recording], dtype=float)
+    return _smooth_and_derive(speed[:_frames_before_contact(recording)], recording.meta.dt)
 
 
 def _gap_and_ttc(recording):
@@ -43,12 +49,26 @@ def _gap_and_ttc(recording):
     return np.where(ahead, gap, np.nan), np.where(ahead, ttc, math.inf)
 
 
+def _accel_vs_lead(recording):
+    """RMS acceleration of the ego over the lead's: below 1 the ego damps the queue wave."""
+    dt, end = recording.meta.dt, _frames_before_contact(recording)
+    gap = _gap_and_ttc(recording)[0][:end]
+    speeds = [np.array([f.ego_speed_mps for f in recording], dtype=float)[:end],
+              recording.truth_array("lead_speed_mps")[:end]]
+    new_lead = np.flatnonzero(~(np.abs(np.diff(gap)) < NEW_LEAD_JUMP_M)) + 1      # also where there is no lead
+    ego, lead = ([_smooth_and_derive(part, dt)[1] for part in np.split(speed, new_lead)] for speed in speeds)
+    ego, lead = np.concatenate(ego), np.concatenate(lead)
+    lead_rms = np.sqrt(np.mean(lead ** 2)) if len(lead) else 0.0
+    return float(np.sqrt(np.mean(ego ** 2)) / lead_rms) if lead_rms > CYCLE_ACCEL_MPS2 else math.nan
+
+
 def comfort_metrics(recording, cfg):
     dt = recording.meta.dt
     speed, accel = _speed_accel(recording)
     gap, _ = _gap_and_ttc(recording)
     gap = gap[~np.isnan(gap)]
-    out = {"mean_gap_m": float(gap.mean()) if len(gap) else math.nan}
+    out = {"mean_gap_m": float(gap.mean()) if len(gap) else math.nan,
+           "accel_vs_lead": _accel_vs_lead(recording)}
     if len(speed) < 2:
         return {**out, "jerk_rms_mps3": math.nan, "decel_p95_mps2": math.nan,
                 "accel_cycles_per_min": math.nan, "brake_moving_pct": math.nan}
@@ -101,9 +121,9 @@ METRIC_GROUPS = {"comfort": comfort_metrics, "safety": safety_metrics, "energy":
 
 
 def driving_row(recording, cfg):
-    """One table row: which run (scenario, driver, sensors) and its driving metrics."""
+    """One table row: which run (scenario, sensors) and its driving metrics."""
     meta = recording.meta
-    return {"recording": f"{meta.scenario}_{meta.seed}", "scenario": meta.scenario, "driver": meta.driver,
+    return {"recording": f"{meta.scenario}_{meta.seed}", "scenario": meta.scenario,
             "camera_width": meta.camera.get("width", math.nan),
             "radar_points_per_s": meta.radar.get("points_per_second", math.nan),
             **driving_metrics(recording, cfg)}
