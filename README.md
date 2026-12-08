@@ -44,7 +44,7 @@ Activate the venv (`.venv\Scripts\activate` on Windows, `source .venv/bin/activa
 | Command | Simulator? | What it does |
 |---|---|---|
 | `run` | yes | a scenario with the whole pipeline live (the ACC drives, HUD warning widget); saves a recording |
-| `evaluate` | no | replays recordings in every mode: metrics table + report figures in `outputs/report/` |
+| `evaluate` | no | replays recordings in every mode: metrics table + report figures in `outputs/report/`; `driving.csv` with comfort / safety / energy |
 | `calibrate` | no | sensor bias / noise from recordings -> `calibration.json` |
 | `tune` | no | grid search of filter / warning parameters -> `best.json` |
 
@@ -52,6 +52,8 @@ Examples:
 
 ```bash
 python -m svs run --scenario slow_jam --seed 1
+python -m svs run --scenario slow_jam --seed 1 --metrics            # + comfort / safety / energy of the drive
+python -m svs run --scenario slow_jam --seed 1 --driver idm --metrics   # human stand-in, for comparison
 python -m svs run --scenario fast_cut_in --seed 2 --mode camera --video
 python -m svs -v run --scenario slow_cut_in --seed 1 --no-display   # -v: position of the car cutting in
 python -m svs evaluate outputs/recordings/carla                     # all recordings in a folder
@@ -136,6 +138,7 @@ svs/
   pipeline.py          per-frame chain shared by live runs and replays
   scenarios.py         the queue scenarios and the IDM driver of the traffic cars
   evaluation.py        metrics: accuracy, noise, false / missed warnings, latency
+  driving_metrics.py   comfort, safety and energy of a drive
   calibration.py       robust statistics for sensor calibration
   plots.py, hud.py     report figures, live warning widget
   sim/                 CARLA plumbing: session, spawning, sensors, traffic, ground truth
