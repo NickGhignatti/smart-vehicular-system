@@ -88,3 +88,23 @@ def test_cut_in_waits_for_a_moving_gap():
     assert run_scenario._cut_in_gap(NS(gap_m=5.8), 0.2) is None     # standing queue
     assert run_scenario._cut_in_gap(NS(gap_m=5.0), 1.5) is None     # a car does not fit
     assert run_scenario._cut_in_gap(None, 1.5) is None              # nothing ahead
+
+
+def test_slow_cutter_stopped_past_the_car_ahead_does_not_cut_in(monkeypatch):
+    from types import SimpleNamespace as NS
+    ego, car = NS(speed=1.6), NS(speed=0.0, bounding_box=NS(extent=NS(x=1.85)))
+    cutter = NS(actor=car)
+    monkeypatch.setattr(run_scenario, "speed_mps", lambda actor: actor.speed)
+    monkeypatch.setattr(run_scenario, "lead_truth", lambda a, b: NS(gap_m=7.4, lateral_m=3.5))
+    # its rear is 7.4 m ahead of our bumper, the car ahead only 6.1 m: turning now would hit the queue
+    assert not run_scenario._fits(ego, cutter, 6.1, True, 1.3)
+
+
+def test_a_queue_car_sees_a_cutter_whose_tail_is_still_in_its_lane(monkeypatch):
+    from types import SimpleNamespace as NS
+    from svs.sim import ground_truth
+    here = NS(distance=lambda other: 5.0)
+    car, cutter = NS(get_location=lambda: here), NS(get_location=lambda: here)
+    # 1.8 m to the side: two 1.9 m wide cars still overlap
+    monkeypatch.setattr(ground_truth, "lead_truth", lambda a, b: NS(gap_m=3.0, lateral_m=1.8))
+    assert run_scenario._car_ahead(car, [car, cutter]).gap_m == 3.0

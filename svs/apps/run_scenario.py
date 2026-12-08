@@ -58,6 +58,7 @@ FAST_CUT_IN_VISIBLE_M = 3.0
 # While waiting, the cutter holds its rear this far ahead of our bumper (m), at this speed gain (1/s).
 SLOW_CUT_IN_HOLD_M, FAST_CUT_IN_HOLD_M, CUT_IN_HOLD_GAIN = 0.0, 3.5, 0.8
 TRUTH_HORIZON_M = 100.0      # how far ahead along the lane the ground truth looks for the lead
+TRAFFIC_HALF_WIDTH_M = 2.2   # a traffic car sees what overlaps its side, e.g. a car halfway through a lane change
 TRAFFIC_MODELS = ("vehicle.audi.a2", "vehicle.nissan.micra", "vehicle.toyota.prius")
 
 
@@ -368,7 +369,8 @@ def _fits(ego, car, gap, slow, lead_v):
     length = 2.0 * car.actor.bounding_box.extent.x
     ahead = rel.gap_m + (speed_mps(car.actor) - speed_mps(ego)) * CUT_IN_LANE_ENTRY_S   # once in our lane
     if slow:
-        room, front, rear_min = gap, ahead, -0.5 * length
+        # Where it is now counts too: it may stop turning in, with our queue right beside it.
+        room, front, rear_min = gap, max(rel.gap_m, ahead), -0.5 * length
     else:
         # It must fit now, and its front must clear the lead, which moves on: count only ~1 s of it,
         # in stop-and-go the lead does not keep its speed for the whole merge.
@@ -381,7 +383,8 @@ def _fits(ego, car, gap, slow, lead_v):
 def _car_ahead(car, pool, radius_m=40.0):
     """Truth of the nearest vehicle ahead of `car` in its lane (its heading axis), among pool."""
     here = car.get_location()
-    return nearest_lead_truth(car, [v for v in pool if v is not car and v.get_location().distance(here) < radius_m])
+    near = [v for v in pool if v is not car and v.get_location().distance(here) < radius_m]
+    return nearest_lead_truth(car, near, TRAFFIC_HALF_WIDTH_M)
 
 
 def _spawn_traffic(world, carla_map, plan, start_wp, sim, vehicles, rng, spacing):
