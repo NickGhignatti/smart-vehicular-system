@@ -1,0 +1,300 @@
+# Implementation {#sec-implementation}
+
+This chapter follows the data along the chain of .ref {fig-chain}.
+The snippets are taken from the code, sometimes shortened; the file name above each one links to the full version.
+
+## One frame, one function
+
+The whole chain is one method, `Pipeline.step`, in [`svs/pipeline.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/pipeline.py):
+
+```python "One frame of the chain (shortened)." {#lst-step}
+camera = self.camera_tracker.update(
+    frame.frame, frame.timestamp,
+    {"detections": frame.detections}, curvature)
+cut_in = self.cut_in.update(dt, self.camera_tracker.detections,
+                            self.camera_tracker.lead,
+                            frame.ego_speed_mps, frame.ego_yaw_rate_rps)
+points = self.radar_degrader.apply(frame.radar_points,
+                                   frame.ego_speed_mps, dt)
+radar, radar_gap = self._associate_radar(
+    radar_clusters(points, curvature=curvature), dt)
+camera_gap = from_camera(camera, cfg.fusion.camera_sigma_scale)
+
+estimate = self.estimator.step(dt, camera=camera_gap, radar=radar_gap,
+                               ego_accel=ego_accel)
+warning = self.warning.step(dt, estimate, frame.ego_speed_mps)
+command = self.controller.step(dt, estimate, frame.ego_speed_mps,
+                               neighbours, cut_in)
+```
+
+## Talking to the simulator
+
+The simulation runs in synchronous mode, so the client decides when time advances.
+Over a network a sensor message can arrive late, and keeping only the "latest" one would mix data of different instants.
+For this reason every message is matched with the frame that produced it ([`svs/sim/sensors.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/sim/sensors.py)):
+
+```python "Reading a sensor for a given frame (shortened)." {#lst-sync}
+if data.frame == frame:
+    return data
+if data.frame > frame:     # newer: keep it for the next call
+    self._pending[name] = data
+    return None
+# older than the requested frame: stale, drop it and read again
+```
+
+## Camera perception
+
+### Detecting the vehicles
+
+The detector returns one box for every visible vehicle. By default the boxes come from the instance-segmentation camera,
+with 1.5 px of noise on each edge and 5% of missed detections, to behave like a real detector.
+
+### Choosing the lead
+
+The lead is the **nearest box that enters our lane**. A box that was already the lead gets a slightly wider lane,
+so that a vehicle near the border does not appear and disappear ([`svs/perception/lead_selector.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/lead_selector.py)).
+
+```python "Wider gate for the vehicle that is already the lead." {#lst-lead}
+gate = self.lane_half_width_m
+if (self.previous is not None
+        and iou(det.box, self.previous.box) >= self.min_iou):
+    gate += self.lane_margin_m
+```
+
+![Lead selection](../figures/lead-selection.png "Green: the box chosen as lead, with its camera distance. Grey: the other detected vehicles.") {#fig-lead}
+
+### Measuring the distance with one camera
+
+A single camera has no depth, so the distance is computed in two independent ways:
+
+- **ground plane**: the bottom of the box is where the tyres touch the road. With camera height $ h $ and angle $ \alpha $ below the horizon, $ d = h / \tan \alpha $;
+- **known width**: a car is about $ W = 1.85 $ m wide. With $ w $ pixels of box width, $ d = f \, W / w $.
+
+Each estimate has its uncertainty $ \sigma $. They are averaged giving more weight to the more precise one
+([`svs/perception/camera_tracker.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/camera_tracker.py)):
+
+```python "Inverse-variance average of the two distances." {#lst-distance}
+weights = [1.0 / s ** 2 for _, _, s in estimates]
+distance = (sum(w * d for w, (_, d, _) in zip(weights, estimates))
+            / sum(weights))
+sigma = math.sqrt(1.0 / sum(weights))
+```
+
+The error of the camera grows quickly with the distance, while the radar error stays almost flat (.ref {fig-error}).
+
+![Expected error of the distance](../figures/distance-error.png "Expected 1-sigma error of the two camera methods and of the radar, computed from the models used in the code.") {#fig-error}
+
+## Radar perception
+
+The radar returns a cloud of points. They are converted to $ x $ (forward), $ y $ (right), $ z $ (up),
+and only the points inside a **front corridor** are kept ([`svs/perception/radar.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/radar.py)):
+
+```python "The front corridor." {#lst-corridor}
+centre = path_lateral(x, curvature)
+return ((x > min_range_m)
+        & (np.abs(y - centre) < half_width_m)
+        & (z > min_height_m))
+```
+
+In a curve the corridor bends along the path of the ego, whose curvature is the yaw rate divided by the speed.
+
+The points within 3 m of the nearest ones form the lead. Distance and speed are taken with a percentile and a median,
+which ignore isolated wrong points. The sign of the speed is kept: negative means that the gap is shrinking.
+
+![Radar points seen from above](../figures/radar-top-view.png "One radar frame seen from above. The car in the neighbouring lane is not a lead, but the controller takes it into account.") {#fig-radar}
+
+### Making the radar realistic
+
+The CARLA radar is perfect, so a comparison with it would mean little. The degradation model
+([`svs/perception/radar_noise.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/radar_noise.py)) adds noise to every point, loses 3% of the frames
+and creates **ghost targets**: false objects standing on the road, about three per minute.
+
+```python "A ghost is a standing object: it comes closer at our own speed." {#lst-ghost}
+x -= ego_speed_mps * dt
+remaining -= dt
+```
+
+## Sensor fusion
+
+### The Kalman filter
+
+The state is made of two numbers, the gap $ g $ and its rate of change $ \dot g $.
+Each frame the filter first **predicts** where they should be, then **corrects** the prediction with the measurements
+([`svs/fusion/kalman.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/fusion/kalman.py)).
+
+```python "Prediction: the model moves the state and the uncertainty grows." {#lst-predict}
+F = np.array([[1.0, dt], [0.0, 1.0]])
+self.x = F @ self.x + np.array([0.5 * dt ** 2, dt]) * accel
+self.P = F @ self.P @ F.T + process_noise(dt, self.sigma_accel)
+```
+
+`accel` is the ego acceleration with the opposite sign. It is known from the speed sensor,
+so the only unknown left is what the lead does.
+
+```python "Update: the measurement corrects the state and the uncertainty shrinks." {#lst-update}
+y = z - H @ self.x                    # distance from the prediction
+S = H @ self.P @ H.T + R              # how large it should be
+K = self.P @ H.T @ np.linalg.inv(S)   # trust in the measurement
+self.x = self.x + K @ y
+```
+
+The two sensors differ only in the matrix $ H $: the radar measures gap and rate, the camera only the gap.
+.ref {fig-filter} shows the result on a recorded run.
+
+![The filter on a recorded run](../figures/filter-zoom.png "Raw camera and radar gaps, fused estimate and ground truth during one stop-and-go cycle.") {#fig-filter}
+
+### Rejecting wrong measurements
+
+Before using a measurement, the filter checks how far it is from the prediction ([`svs/fusion/tracker.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/fusion/tracker.py)).
+A measurement that is too far probably belongs to another object and is discarded:
+
+```python "Gating of the measurements." {#lst-gate}
+_, _, value = self.kf.innovation(z, H, R)
+gate = self.cfg.gate_chi2_2d if len(z) == 2 else self.cfg.gate_chi2_1d
+if value <= gate:
+    self.kf.update(z, H, R)
+```
+
+### Keeping the object over time
+
+Around the filter there is a small state machine (.ref {fig-track}).
+
+.mermaid caption:{Life cycle of the track of the lead vehicle.} ref:{fig-track}
+    flowchart LR
+        N([none]) -- first measurement --> T([tentative])
+        T -- 3 updates out of 5 --> C([confirmed])
+        C -- no measurement --> K([coasting])
+        K -- measurement back --> C
+        K -- 1.5 s or too uncertain --> N
+
+Three rules protect the warning from mistakes:
+
+- in fused mode a track is confirmed only after **the camera has seen it**, so a radar ghost never warns;
+- there is one **emergency exception**: a radar target that looks like a vehicle, is within 25 m and has a time-to-collision below 2 s is confirmed even without the camera;
+- if a **closer vehicle** keeps disagreeing with the track for three frames, it becomes the new lead.
+
+## Warning
+
+The time-to-collision is the gap divided by the closing speed ([`svs/decision/warning.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/decision/warning.py)).
+A simple threshold would switch on and off with the noise, so the warning uses two thresholds,
+waits for three frames and stays on for at least one second:
+
+```python "The stable warning." {#lst-warning}
+self._below = self._below + 1 if ttc < cfg.ttc_on_s else 0
+if not self.active:
+    if self._below >= cfg.on_frames:
+        self.active = True
+        self._on_for_s = 0.0
+else:
+    self._on_for_s += dt
+    if ttc > cfg.ttc_off_s and self._on_for_s >= cfg.min_on_s:
+        self.active = False
+```
+
+![Plain threshold and stable warning](../figures/warning-stability.png "A noisy synthetic TTC: the plain threshold switches several times, the stable warning once.") {#fig-warning}
+
+The driver sees the result on a widget drawn over the camera image (.ref {fig-hud}).
+When the warning is on, a red banner with the text "BRAKE - collision risk" is added.
+
+![The widget during a run](../figures/hud.png "The widget during a run: track state, gap, closing speed, TTC, headway and action of the controller.") {#fig-hud}
+
+## Gap controller
+
+The controller ([`svs/control/acc.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/control/acc.py)) drives like a patient driver in a queue:
+instead of braking late, it **releases the throttle early** and lets the car roll (.ref {fig-actions}).
+The *room* is the distance still available: the gap minus the 2 m kept when stopped.
+
+.mermaid caption:{Actions of the controller. The first true condition, from the top, decides. In capitals the name shown on the widget.} ref:{fig-actions}
+    flowchart TD
+        A["stopped with little room: HOLD the brake"]
+        B["TTC below 1.2 s: EMERGENCY, up to 6 m/s²"]
+        C["car squeezing in: YIELD, stop gently"]
+        D["rolling is not enough to stop: BRAKE"]
+        E["rolling distance reaches the room: COAST"]
+        F["otherwise: CRUISE up to the speed cap"]
+        A -- else --> B -- else --> C -- else --> D -- else --> E -- else --> F
+
+The key quantity is the distance the car travels once the throttle is released.
+It was measured in CARLA: at low speed the car rolls about 2.4 s times its speed.
+
+```python "Distance needed to stop without braking." {#lst-coast}
+def coast_distance(speed_mps, cfg):
+    # above this speed the throttle is released gradually
+    v_eased = cfg.coast_decel_mps2 * cfg.coast_time_s
+    if speed_mps <= v_eased:
+        return speed_mps * cfg.coast_time_s
+    return ((speed_mps ** 2 - v_eased ** 2) / (2.0 * cfg.coast_decel_mps2)
+            + v_eased * cfg.coast_time_s)
+```
+
+The **speed cap** is the opposite calculation: the highest speed from which rolling still stops within the room (.ref {fig-coast}).
+
+![Rolling distance and speed cap](../figures/coasting.png "Left: distance needed to stop without braking. Right: resulting speed cap, from 7 km/h in a tight queue up to 50 km/h.") {#fig-coast}
+
+Two last rules make the ride smooth. The acceleration is limited, and it cannot change faster than a given **jerk**
+(the rate of change of the acceleration). Only the emergency braking skips this limit.
+
+```python "Limits on acceleration and jerk." {#lst-jerk}
+target = float(np.clip(target, lower, cfg.max_accel_mps2))
+if not emergency:
+    step = cfg.max_jerk_mps3 * dt
+    target = float(np.clip(target, self.accel - step, self.accel + step))
+```
+
+## Cars coming from the side
+
+A front camera and a front radar see a car beside the ego only partially, and its distance is unreliable.
+The cut-in watch ([`svs/perception/cut_in.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/cut_in.py)) therefore does not use any distance:
+it follows the edge of the box that faces our lane. If the edge moves towards the centre of the image
+fast and for several frames, while the ego is slow, the controller stops gently and lets the car in.
+
+```python "Is the car beside us coming in?" {#lst-cutin}
+inward = -side * (inner - prev_inner + rotation) / dt
+speed = prev["speed"] + cfg.cut_in_smoothing * (inward - prev["speed"])
+moving_in = (speed > cfg.cut_in_speed_pxps and close
+             and not_shrinking and not is_lead)
+```
+
+![A cut-in](../figures/cut-in.png "Three moments of a slow cut-in: the car is beside the ego, it moves in while the ego holds, and it becomes the new lead.") {#fig-cutin}
+
+## Scenarios
+
+All the scenarios are a queue on a multi-lane road ([`svs/scenarios.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/scenarios.py)): two cars ahead of the ego,
+one behind and three in an adjacent lane. The leader moves a few metres and stops, again and again.
+
+| Scenario      | Gaps    | Leader moves | Cut-in |
+|---------------|---------|--------------|--------|
+| `slow_jam`    | 1 - 2 m | 5 - 10 m     | no  |
+| `slow_cut_in` | 1 - 2 m | 5 - 10 m     | yes |
+| `fast_jam`    | 3 - 5 m | 10 - 20 m    | no  |
+| `fast_cut_in` | 3 - 5 m | 10 - 20 m    | yes |
+"The four scenarios" {#tab-scenarios}
+
+The other vehicles are driven by the **Intelligent Driver Model** .cite {treiber2000}, a common model of how a person follows
+the car ahead. Each driver gets slightly different parameters and a reaction delay between 0.3 and 0.7 s.
+
+```python "Intelligent Driver Model." {#lst-idm}
+s_star = p.min_gap + max(0.0, speed * p.time_gap
+    + speed * dv / (2 * math.sqrt(p.max_accel * p.comfort_decel)))
+a = p.max_accel * (1.0 - (speed / p.desired_speed) ** 4
+                   - (s_star / max(gap, 0.5)) ** 2)
+```
+
+## Recording and testing
+
+A recording is a single compressed NumPy file with, for each frame, the clean boxes, the raw radar points,
+the ego speed and yaw rate, and the ground truth ([`svs/data/recording.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/data/recording.py)).
+The ground truth is used only to measure the errors, never by the chain itself.
+
+The tests ([`tests`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/tests)) run without a simulator: camera geometry on synthetic scenes,
+the filter on simulated targets, the controller in closed loop, and the whole `run` command against a small fake CARLA.
+For example, this test checks that the warning does not blink when the TTC moves around the threshold
+([`tests/test_warning.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/tests/test_warning.py)).
+
+```python "A test of the warning." {#lst-test}
+def test_single_noisy_frame_does_not_warn():
+    w = ForwardCollisionWarning(CFG)
+    seq = [est(20, -2), est(20, -2), est(4, -4),
+           est(20, -2), est(20, -2)]
+    assert not any(w.step(DT, e, 10.0).active for e in seq)
+```
