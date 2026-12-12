@@ -105,15 +105,19 @@ class RadarConfig:
 @dataclass(frozen=True)
 class RadarPerceptionConfig:
     # 1-sigma noise of RadarMeasurement, used as Kalman measurement noise.
-    sigma_range_m: float = 0.15
-    sigma_range_per_m: float = 0.005   # extra range sigma per meter of range
-    sigma_rate_mps: float = 0.15
+    sigma_range_m: float = 0.10
+    sigma_range_per_m: float = 0.0     # extra range sigma per meter of range
+    sigma_rate_mps: float = 0.10
     # Systematic range offset (measured - true), removed from every reading.
     # TUNE: `python -m svs calibrate` reports it.
-    range_bias_m: float = 0.0
+    range_bias_m: float = -0.07        # the nearest-return percentile reads short
     # Degradation applied on top of the CARLA detections (CARLA's radar has no noise model).
-    # Real automotive radars: ~0.1 m / ~0.1 m/s per detection, occasional ghost targets.
+    # Real automotive radars: ~0.1 m / ~0.1 m/s per target, occasional ghost targets.
+    # The target error is one draw per frame, shared by all the points of the target (it does not
+    # average away with more points); the point error is the small jitter around it.
     # TUNE: keep these fixed across modes; they define the "realistic radar" of the study.
+    target_depth_noise_m: float = 0.10
+    target_velocity_noise_mps: float = 0.10
     point_depth_noise_m: float = 0.10
     point_velocity_noise_mps: float = 0.10
     frame_dropout: float = 0.03        # probability that a whole radar frame is lost
