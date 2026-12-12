@@ -9,15 +9,7 @@ All the figures come from the simulator runs described below and are reproducibl
 
 Every scenario is a stalled motorway queue on Town06: two cars ahead of the ego and one behind it in its lane, and a short queue in the adjacent lane.
 The leader of the queue creeps a few metres and stops, over and over, and every other car follows the one in front with its own car-following driver (IDM).
-The four scenarios of .ref {tab-scenarios} differ in the speed of the queue and in the presence of a car that squeezes in front of the ego.
-
-| Scenario    | Gaps at a stop | Lead movements        | Peak speed | Cut-in                                         |
-|-------------|----------------|-----------------------|------------|------------------------------------------------|
-| slow jam    | 1 – 2 m        | creeps of 5 – 10 m    | ≈ 7 km/h   | none                                           |
-| slow cut-in | 1 – 2 m        | creeps of 5 – 10 m    | ≈ 7 km/h   | a car of the adjacent queue squeezes in (3 s)  |
-| fast jam    | 3 – 5 m        | moves of 10 – 20 m    | ≈ 11 km/h  | none                                           |
-| fast cut-in | 3 – 5 m        | moves of 10 – 20 m    | ≈ 11 km/h  | a car of the adjacent queue changes lane (3 s) |
-"The four benchmark scenarios" {#tab-scenarios}
+The four scenarios are those of .ref {tab-scenarios}: they differ in the speed of the queue (peak of the leader about 7 km/h in the slow ones, about 11 km/h in the fast ones) and in the presence of a car of the adjacent queue that squeezes in front of the ego in 3 s.
 
 Each run lasts 90 s of simulated time at 20 Hz. The cut-in starts at a random time between 25 s and 40 s.
 Each scenario is run with three seeds, which change the spawn point, the vehicle models and the stops of the leader.

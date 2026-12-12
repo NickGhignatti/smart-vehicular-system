@@ -35,6 +35,8 @@
     - chapters/01-introduction.qd
     - chapters/02-platform.qd
     - chapters/03-state-of-the-art.qd
-    - chapters/04-results.qd
+    - chapters/04-design.qd
+    - chapters/05-implementation.qd
+    - chapters/06-results.qd
 
 .bibliography {references.bib} style:{ieee} indexheading:{yes}
