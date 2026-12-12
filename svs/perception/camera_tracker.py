@@ -47,14 +47,14 @@ def estimate_distance(det, camera, cfg):
         d = camera.width_distance(det.width, cfg.car_width_m)
         if d is not None:
             sigma = camera.width_distance_sigma(d, det.width, cfg.sigma_px, cfg.sigma_car_width_m, cfg.car_width_m)
-            estimates.append(("width", d, sigma))
+            estimates.append(("width", d - cfg.width_to_rear_m, sigma))
 
     if not estimates:
         return None
 
     weights = [1.0 / s ** 2 for _, _, s in estimates]
     distance = sum(w * d for w, (_, d, _) in zip(weights, estimates)) / sum(weights)
-    sigma = math.sqrt(1.0 / sum(weights))
+    sigma = math.hypot(math.sqrt(1.0 / sum(weights)), cfg.sigma_model_m)
     method = "+".join(name for name, _, _ in estimates)
     return distance, sigma, method
 

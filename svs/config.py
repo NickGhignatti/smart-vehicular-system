@@ -63,9 +63,12 @@ class CameraPerceptionConfig:
     # Distance estimation.
     car_width_m: float = 1.85
     sigma_car_width_m: float = 0.15
+    sigma_model_m: float = 0.08        # distance error the pixel model leaves out: cars differ in overhang and width
     sigma_px: float = 1.5              # TUNE: box-edge pixel noise of the detector in use
     # The lowest visible point of the lead is its rear tires, ahead of its rear bumper.
-    bottom_to_rear_m: float = 0.9
+    bottom_to_rear_m: float = 0.96     # measured by calibrate on the CARLA cars
+    # The widest part of a car is ~0.65 m ahead of its rear bumper, so the apparent width reads that much too far.
+    width_to_rear_m: float = 0.65
     # Camera height above the road. 0 = use the height measured at the start of each run (stored in
     # the recording). TUNE: `calibrate` suggests it when the ground-plane error grows with distance
     # (wrong height), e.g. for recordings made before the settle fix (measured 1.7 m vs 1.4 m).
