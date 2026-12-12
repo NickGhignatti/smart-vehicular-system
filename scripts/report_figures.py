@@ -1,0 +1,112 @@
+"""Figures for the report from the benchmark replays (outputs/final) and the human baseline (outputs/human).
+
+Run: .venv/bin/python scripts/report_figures.py
+"""
+
+import csv
+import shutil
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+FINAL, HUMAN, OUT = ROOT / "outputs" / "final", ROOT / "outputs" / "human", ROOT / "report" / "figures"
+CONFIGS = ("baseline", "camera_320", "camera_1280", "radar_1500", "radar_24000")
+CONFIG_LABELS = ("baseline\n640x360, 6000 pts/s", "camera\n320x180", "camera\n1280x720", "radar\n1500 pts/s", "radar\n24000 pts/s")
+COLORS = {"radar": "#0072B2", "camera": "#E69F00", "fused": "#009E73"}   # Okabe-Ito, colour-blind safe
+RANGES = ("0-1.5", "1.5-3", "3-5", "5-50")
+
+
+def rows(path):
+    with open(path, newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def number(value):
+    return float(value) if value not in ("", "nan", "n/a") else np.nan
+
+
+def finish(fig, name):
+    OUT.mkdir(parents=True, exist_ok=True)
+    fig.tight_layout()
+    fig.savefig(OUT / name, dpi=200)
+    plt.close(fig)
+
+
+def estimation_by_range():
+    table = {(r["mode"], r["range"]): number(r["std_m"]) for r in rows(FINAL / "baseline" / "report" / "by_range.csv")}
+    fig, ax = plt.subplots(figsize=(7, 4))
+    width = 0.26
+    for i, mode in enumerate(("radar", "camera", "fused")):
+        values = [table[(mode, r)] for r in RANGES]
+        bars = ax.bar(np.arange(len(RANGES)) + (i - 1) * width, values, width, label=mode, color=COLORS[mode])
+        ax.bar_label(bars, labels=[f"{v:.2f}" for v in values], fontsize=7, padding=1)
+    ax.set_yscale("log")
+    ax.set_xticks(range(len(RANGES)), [f"{r} m" for r in RANGES])
+    ax.set_xlabel("True gap to the lead")
+    ax.set_ylabel("Gap error, standard deviation (m)")
+    ax.set_title("Gap estimation error by distance (lead centred in our lane)", fontsize=10)
+    ax.legend(frameon=False)
+    ax.grid(axis="y", alpha=0.3)
+    finish(fig, "estimation-by-range.png")
+
+
+def estimation_by_setting():
+    summary = {c: {r["mode"]: r for r in rows(FINAL / c / "report" / "summary.csv")} for c in CONFIGS}
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4))
+    width, x = 0.26, np.arange(len(CONFIGS))
+    for i, mode in enumerate(("radar", "camera", "fused")):
+        left.bar(x + (i - 1) * width, [number(summary[c][mode]["gap_rmse_m"]) for c in CONFIGS], width, label=mode, color=COLORS[mode])
+    left.set_ylabel("Gap RMSE over the whole run (m)")
+    left.set_ylim(0, 0.8)
+    left.set_title("Gap error by sensor setting", fontsize=10)
+    left.legend(frameon=False)
+    for i, mode in enumerate(("camera_raw", "fused")):
+        values = [number(summary[c][mode]["false_warnings"]) for c in CONFIGS]
+        bars = right.bar(x + (i - 0.5) * 0.38, values, 0.38, label="camera alone, unfiltered" if i == 0 else "fused",
+                         color=COLORS["camera"] if i == 0 else COLORS["fused"])
+        right.bar_label(bars, fontsize=8, padding=1)
+    right.set_ylabel("False warnings (12 runs, 18 min)")
+    right.set_ylim(0, 110)
+    right.set_title("False warnings: camera alone against the fusion", fontsize=10)
+    right.legend(frameon=False)
+    for ax in (left, right):
+        ax.set_xticks(x, CONFIG_LABELS, fontsize=7)
+        ax.grid(axis="y", alpha=0.3)
+    finish(fig, "estimation-by-setting.png")
+
+
+def sensor_study_driving():
+    panels = (("jerk_rms_mps3", "Jerk RMS (m/s³)"), ("accel_vs_lead", "Ego / lead acceleration (RMS ratio)"),
+              ("min_ttc_s", "Minimum time to collision (s)"), ("traction_kj_per_km", "Traction energy (kJ/km)"))
+    data = {c: rows(FINAL / c / "report" / "driving.csv") for c in CONFIGS}
+    fig, axes = plt.subplots(2, 2, figsize=(10, 6.5))
+    rng = np.random.default_rng(0)
+    for ax, (name, title) in zip(axes.flat, panels):
+        for i, c in enumerate(CONFIGS):
+            values = np.array([number(r[name]) for r in data[c]])
+            values = values[np.isfinite(values)]
+            ax.scatter(i + rng.uniform(-0.12, 0.12, len(values)), values, s=14, color="#56B4E9", alpha=0.8)
+            ax.hlines(np.median(values), i - 0.25, i + 0.25, color="black", linewidth=2)
+        ax.set_xticks(range(len(CONFIGS)), CONFIG_LABELS, fontsize=7)
+        ax.set_title(title, fontsize=10)
+        ax.grid(axis="y", alpha=0.3)
+    fig.suptitle("Driving metrics by sensor setting (one dot per run, bar = median)", fontsize=11)
+    finish(fig, "sensor-study-driving.png")
+
+
+def main():
+    estimation_by_range()
+    estimation_by_setting()
+    sensor_study_driving()
+    OUT.mkdir(parents=True, exist_ok=True)
+    shutil.copy(HUMAN / "human_vs_system.png", OUT / "human-vs-system.png")
+    print("figures in", OUT)
+
+
+if __name__ == "__main__":
+    main()
