@@ -5,6 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 PYTHON=${PYTHON:-.venv/bin/python}
 OUT=${OUT:-outputs/benchmark}
+export CARLA_TOWN=${CARLA_TOWN:-Town06}     # a restarted server starts on its default map, with no long straight road
 
 declare -A SETTINGS=(
   [baseline]=""
