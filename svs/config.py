@@ -63,7 +63,7 @@ class CameraPerceptionConfig:
     # Distance estimation.
     car_width_m: float = 1.85
     sigma_car_width_m: float = 0.15
-    sigma_model_m: float = 0.08        # distance error the pixel model leaves out: cars differ in overhang and width
+    sigma_model_m: float = 0.25        # camera error that does not average out over frames (measured on replays); keeps the filter on the radar
     sigma_px: float = 1.5              # TUNE: box-edge pixel noise of the detector in use
     # The lowest visible point of the lead is its rear tires, ahead of its rear bumper.
     bottom_to_rear_m: float = 0.96     # measured by calibrate on the CARLA cars
