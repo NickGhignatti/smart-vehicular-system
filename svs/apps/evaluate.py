@@ -57,7 +57,7 @@ def markdown_table(summary):
 def run(cfg, paths, out_dir, modes=MODES, plots=True):
     out_dir.mkdir(parents=True, exist_ok=True)
     rows, driving = [], []
-    estimates = {mode: ([], []) for mode in modes}      # (estimated gap, true gap), all recordings
+    estimates = {mode: ([], [], []) for mode in modes}      # estimated gap, true gap, true lateral; all recordings
     for path in paths:
         recording = Recording.load(path)
         driving.append(driving_row(recording, cfg))
@@ -66,6 +66,7 @@ def run(cfg, paths, out_dir, modes=MODES, plots=True):
         for mode, s in series.items():
             estimates[mode][0].append(s["est_gap"])
             estimates[mode][1].append(s["gt_gap"])
+            estimates[mode][2].append(s["gt_lateral"])
         for row in rec_rows:
             log.info("%-24s %-10s gap RMSE %5.2f m  false %d  missed %d/%d", row["recording"], row["mode"],
                      row["gap_rmse_m"], row["false_warnings"], row["missed"], row["critical_episodes"])
@@ -75,8 +76,8 @@ def run(cfg, paths, out_dir, modes=MODES, plots=True):
     summary = summarize(rows)
     write_csv(rows, out_dir / "metrics.csv")
     write_csv(driving, out_dir / "driving.csv")
-    write_csv([{"mode": mode, **row} for mode, (est, gt) in estimates.items()
-               for row in range_metrics(np.concatenate(est), np.concatenate(gt))], out_dir / "by_range.csv")
+    write_csv([{"mode": mode, **row} for mode, parts in estimates.items()
+               for row in range_metrics(*(np.concatenate(part) for part in parts))], out_dir / "by_range.csv")
     write_csv(summary, out_dir / "summary.csv")
     table = markdown_table(summary)
     (out_dir / "summary.md").write_text(

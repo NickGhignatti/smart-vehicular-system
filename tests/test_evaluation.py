@@ -83,8 +83,15 @@ def test_labels_do_not_move_with_the_system_threshold():
 def test_range_metrics_split_the_error_by_true_distance():
     gt = np.array([1.0, 1.0, 2.0, 2.0, 4.0, 4.0, 8.0, np.nan, -0.5])
     est = gt + np.array([0.5, 0.5, 0.1, 0.3, 0.0, 0.0, -0.2, 9.0, 9.0])
-    rows = {r["range"]: r for r in range_metrics(est, gt)}
+    lateral = np.zeros(len(gt))
+    rows = {r["range"]: r for r in range_metrics(est, gt, lateral)}
     assert rows["0-1.5"]["bias_m"] == pytest.approx(0.5) and rows["0-1.5"]["std_m"] == pytest.approx(0.0)
     assert rows["1.5-3"]["bias_m"] == pytest.approx(0.2) and rows["1.5-3"]["std_m"] == pytest.approx(0.1)
     assert rows["3-5"]["frames"] == 2 and rows["5-50"]["bias_m"] == pytest.approx(-0.2)
     assert sum(r["frames"] for r in rows.values()) == 7                  # no truth, or a car alongside: left out
+
+
+def test_range_metrics_ignore_a_lead_that_is_not_in_front_of_us():
+    gt, est = np.array([4.0, 4.0]), np.array([9.0, 4.0])
+    rows = {r["range"]: r for r in range_metrics(est, gt, np.array([1.6, 0.2]))}   # a cutter half in the lane
+    assert rows["3-5"]["frames"] == 1 and rows["3-5"]["bias_m"] == pytest.approx(0.0)
