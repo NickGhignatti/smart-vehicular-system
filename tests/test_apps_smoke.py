@@ -46,6 +46,7 @@ def test_evaluate_on_fake_recording(cfg):
     assert fused["availability"] > 0.8 and fused["gap_rmse_m"] < 1.5
     assert (cfg.output_dir / "report" / "summary.md").exists()
     assert "jerk_rms_mps3" in (cfg.output_dir / "report" / "driving.csv").read_text()
+    assert "1.5-3" in (cfg.output_dir / "report" / "by_range.csv").read_text()
 
 
 def test_run_app_with_metrics_records_the_pedals_and_scores_the_drive(cfg):

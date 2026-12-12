@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from svs.config import WarningConfig
-from svs.evaluation import estimate_metrics, segments, summarize, warning_metrics
+from svs.evaluation import estimate_metrics, range_metrics, segments, summarize, warning_metrics
 
 DT = 0.05
 CFG = WarningConfig(ttc_on_s=2.5, label_ttc_s=2.5, label_margin_s=0.5, label_tolerance_s=0.5)
@@ -78,3 +78,13 @@ def test_labels_do_not_move_with_the_system_threshold():
     for ttc_on in (1.5, 2.5, 4.0):
         m = warning_metrics(active, gt_ttc, t, WarningConfig(ttc_on_s=ttc_on, label_ttc_s=2.5))
         assert (m["critical_episodes"], m["missed"]) == (1, 1)
+
+
+def test_range_metrics_split_the_error_by_true_distance():
+    gt = np.array([1.0, 1.0, 2.0, 2.0, 4.0, 4.0, 8.0, np.nan, -0.5])
+    est = gt + np.array([0.5, 0.5, 0.1, 0.3, 0.0, 0.0, -0.2, 9.0, 9.0])
+    rows = {r["range"]: r for r in range_metrics(est, gt)}
+    assert rows["0-1.5"]["bias_m"] == pytest.approx(0.5) and rows["0-1.5"]["std_m"] == pytest.approx(0.0)
+    assert rows["1.5-3"]["bias_m"] == pytest.approx(0.2) and rows["1.5-3"]["std_m"] == pytest.approx(0.1)
+    assert rows["3-5"]["frames"] == 2 and rows["5-50"]["bias_m"] == pytest.approx(-0.2)
+    assert sum(r["frames"] for r in rows.values()) == 7                  # no truth, or a car alongside: left out

@@ -28,6 +28,7 @@ from svs.fusion.tracker import MODES
 from svs.pipeline import replay
 
 MAX_RANGE_M = 50.0
+RANGE_BINS_M = ((0.0, 1.5), (1.5, 3.0), (3.0, 5.0), (5.0, MAX_RANGE_M))
 MIN_EPISODE_S = 0.2
 CONTACT_GAP_M = 0.1
 
@@ -93,6 +94,18 @@ def estimate_metrics(est_gap, est_rate, gt_gap, gt_rate):
         "gap_noise_m": _rms(np.diff(gap_err)),
         "rate_noise_mps": _rms(np.diff(rate_err)),
     }
+
+
+def range_metrics(est_gap, gt_gap):
+    """Bias and spread of the gap error per true-distance bin (frames with an estimate and a lead ahead)."""
+    err = est_gap - gt_gap
+    rows = []
+    for lo, hi in RANGE_BINS_M:
+        e = err[(gt_gap >= lo) & (gt_gap < hi) & ~np.isnan(err)]
+        rows.append({"range": f"{lo:g}-{hi:g}", "frames": int(len(e)),
+                     "bias_m": float(e.mean()) if len(e) else math.nan,
+                     "std_m": float(e.std()) if len(e) else math.nan})
+    return rows
 
 
 def _nan_to_inf(x):
