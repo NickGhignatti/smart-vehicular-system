@@ -7,9 +7,13 @@ All numbers can be reproduced with `scripts/benchmark.sh` and `scripts/report_fi
 
 ### Scenarios
 
-All scenarios are a motorway queue on Town06: two cars ahead of the ego, one behind, and a short queue in the next lane.
+To test the system in stop-and-go traffic, we created four scenarios. All of them are a motorway queue on the CARLA map Town06: two cars ahead of our car (the ego), one behind, and a short queue in the next lane.
 The first car moves a few metres and stops, again and again. The others follow the car in front with a standard car-following model (IDM).
-The four scenarios of .ref {tab-scenarios} change two things: the speed of the queue (slow: up to 7 km/h, fast: up to 11 km/h), and whether a car from the next lane cuts in front of the ego.
+
+The four scenarios (.ref {tab-scenarios}) differ in two things:
+
+- **speed of the queue**: slow (up to 7 km/h) or fast (up to 11 km/h);
+- **cut-in**: whether a car from the next lane squeezes in front of the ego.
 
 A run lasts 90 s at 20 Hz. The cut-in happens at a random time between 25 s and 40 s.
 Each scenario is run three times with different random seeds (start point, car models, stops of the first car).
@@ -58,10 +62,25 @@ A warning is **false** if there is no real danger nearby, that is, the true time
 The speed is smoothed before computing these metrics, to remove the shaking of the simulator: over 0.5 s in the sensor study, over 1.0 s in the comparison with humans (.ref {sec-human}).
 After a first contact the ego is stopped, so comfort and energy are measured only up to that point.
 
-The energy is what a real mid-size car (1850 kg) would need at the wheels to drive the same speed profile. It is not fuel consumption: it only compares two ways of driving.
-The force is $ F = m a + m g C_r + \tfrac{1}{2} \rho C_d A v^2 $, with $ C_r = 0.010 $, $ C_d A = 0.51 $ m² and $ \rho = 1.2 $ kg/m³.
-Traction energy sums the positive force over the distance, braked energy the negative one.
-We use this model because the simulator slows a free-rolling car much more than a real one.
+The energy is computed from the force that the wheels of a mid-size car need to follow the recorded speed:
+
+$ F = m a + m g C_r + \tfrac{1}{2} \rho C_d A v^2 $
+
+The three terms are the force to accelerate, the rolling resistance of the tyres and the air drag:
+
+| Symbol | Meaning | Value |
+|--------|---------|-------|
+| $ F $ | force at the wheels [N] | computed |
+| $ m $ | mass of the car | 1850 kg |
+| $ a $ | acceleration of the ego [m/s²] | from the run |
+| $ v $ | speed of the ego [m/s] | from the run |
+| $ g $ | gravity | 9.81 m/s² |
+| $ C_r $ | rolling resistance coefficient of the tyres | 0.010 |
+| $ \rho $ | air density | 1.2 kg/m³ |
+| $ C_d A $ | drag coefficient times frontal area of the car | 0.51 m² |
+"Terms of the force formula" {#tab-force}
+
+The power at each instant is $ F v $. **Traction energy** adds it up while $ F $ is positive (the engine pushes), **braked energy** while $ F $ is negative (the brakes take energy away). Both are divided by the distance driven.
 
 ## Gap estimation
 
@@ -87,14 +106,22 @@ We use this model because the simulator slows a free-rolling car much more than 
 The camera does not help the warnings either: the radar alone gives the same result as the fusion (.ref {tab-settings-estimation}).
 The camera alone gives many false warnings, the fusion none.
 
-### Weighting of the camera
+### How the sensors are weighted
 
-The Kalman filter trusts a sensor more when the sensor declares a smaller error.
-The radar declares 0.10 m, which is its real error. The camera declares an error that grows with distance, plus a fixed part.
+Camera and radar give two different values of the same gap, and the filter has to decide how much to trust each one.
+Neither CARLA nor the object detector says how accurate a measurement is, so we compute it ourselves: every measurement gets an expected error $ \sigma $ (in metres), and the Kalman filter, which we also wrote ourselves (.ref {sec-implementation}), gives it a weight proportional to $ 1 / \sigma^2 $.
+We did this because a fixed weight would not work: the camera is fairly good up close and poor far away, so its weight must change with the distance.
 
-At first the fixed part was 0.08 m, and the fusion was worse than the radar even between 3 and 5 m.
+- **Radar**: $ \sigma = 0.10 $ m at any distance, equal to the noise we add to it.
+- **Camera**: we ask how much the distance changes if the edges of the box are wrong by $ \sigma_{px} = 1.5 $ pixels. The two methods of .ref {sec-implementation} are combined, and a fixed part $ \sigma_{model} $ is added for errors that do not come from the pixels:
+
+$ \sigma_{camera} = \sqrt{ \left( \frac{1}{\sigma_{ground}^2} + \frac{1}{\sigma_{width}^2} \right)^{-1} + \sigma_{model}^2 } $
+
+Here $ \sigma_{ground} $ and $ \sigma_{width} $ are the errors of the ground-plane and known-width methods. Both grow with the distance, because a far car covers few pixels.
+
+At first $ \sigma_{model} $ was 0.08 m, and the fusion was worse than the radar even between 3 and 5 m.
 The reason: the filter assumes that the error changes at every frame, but the camera repeats almost the same error for many frames. So the filter trusted it too much.
-.ref {tab-floor} shows the effect of a larger fixed part on the 12 baseline recordings.
+.ref {tab-floor} shows the effect of a larger $ \sigma_{model} $ on the 12 baseline recordings.
 
 | Camera model error | 1.5 – 3 m | 3 – 5 m | beyond 5 m |
 |--------------------|-----------|---------|------------|
@@ -136,17 +163,17 @@ The only clear effect is on the camera alone: a higher resolution means fewer fa
 
 | Setting | Jerk [m/s³] | Ego / lead acc. | Brake p95 [m/s²] | Cycles / min | TTC min [s] | Energy [kJ/km] | Hits |
 |---------------|-------------|-----------------|--------------------|------------|--------------|------------------|----------|
-| Baseline | 1.44 | 0.95 | 0.62 | 5.3 | 3.32 | 515 | 3 |
-| Camera 320×180 | 1.54 | 0.93 | 0.62 | 5.3 | 3.19 | 519 | 3 |
-| Camera 1280×720 | 1.59 | 0.96 | 0.64 | 5.8 | 3.28 | 533 | 3 |
-| Radar 1500 pts/s | 1.57 | 0.94 | 0.60 | 5.3 | 3.36 | 520 | 3 |
-| Radar 24000 pts/s | 1.61 | 0.94 | 0.62 | 5.3 | 3.19 | 519 | 4 |
+| Baseline | 1.52 | 0.95 | 0.62 | 6.3 | 3.33 | 525 | 3 |
+| Camera 320×180 | 1.56 | 0.94 | 0.63 | 6.0 | 3.21 | 520 | 3 |
+| Camera 1280×720 | 1.71 | 0.98 | 0.64 | 5.9 | 3.29 | 540 | 3 |
+| Radar 1500 pts/s | 1.60 | 0.96 | 0.61 | 6.3 | 3.36 | 529 | 3 |
+| Radar 24000 pts/s | 1.61 | 0.96 | 0.62 | 6.0 | 3.24 | 535 | 4 |
 "Driving metrics by setting (medians of 12 runs; hits are totals)" {#tab-driving}
 
 No setting changes the driving: the differences are smaller than those between one run and another.
 Better sensors do not mean fewer contacts, and worse sensors do not make the ride less comfortable.
 The reason is simple: even with noise the gap is known to a few centimetres, which is enough for the controller. To see an effect, the sensors would have to be much worse.
-In all settings the ego accelerates a bit less than the car ahead (ratio 0.93 – 0.96), so it does not make the stop-and-go wave worse.
+In all settings the ego accelerates a bit less than the car ahead (ratio 0.94 – 0.98), so it does not make the stop-and-go wave worse.
 
 ### Effect of the scenario
 
@@ -178,37 +205,29 @@ The same code then computes the metrics for humans and for our system. Two limit
 - NGSIM speeds are noisy. Smoothing over 0.5 s gives a human jerk of 3.2 m/s³, over 1.0 s only 1.5 m/s³. So here both sides use 1.0 s, and these jerk values cannot be compared with those of .ref {fig-driving}.
 - Our queue is slower than real traffic (1 – 3 km/h against about 7 km/h). So we also show the 146 slowest windows. Their energy is left out, because they cover too few metres to measure it well.
 
-![Human drivers and our system](../figures/human-vs-system.png "Driving metrics of 783 real human windows (NGSIM) and of the 12 baseline runs of our system. Box: quartiles; line: median; whiskers: 1.5 times the interquartile range. Speed smoothed over 1.0 s.") {#fig-human}
+.ref {fig-human} compares the typical (median) value of three measures, and .ref {tab-human} lists all of them, with the range of the middle half of the values in brackets.
+
+!(90%)[Human drivers and our system](../figures/human-vs-system.png "Median of 783 human windows, of the 146 slowest ones and of our 12 baseline runs.") {#fig-human}
 
 | Metric | Humans, all | Humans, slow | Our system |
 |--------------------------------------|----------------------------|-----------------------------|------------|
-| Jerk [m/s³] | 1.47 (1.20 – 1.78) | 0.93 (0.74 – 1.18) | 0.76 (0.71 – 0.88) |
-| Brake p95 [m/s²] | 1.34 (1.08 – 1.54) | 1.49 (1.26 – 1.99) | 0.55 (0.51 – 0.60) |
-| Cycles / min | 8.0 (5.0 – 10.0) | 3.0 (1.0 – 5.0) | 4.7 (4.5 – 4.7) |
-| Mean gap [m] | 6.5 (4.8 – 8.8) | 4.2 (3.3 – 6.2) | 3.9 (3.4 – 5.0) |
-| TTC min [s] | 1.64 (1.03 – 2.33) | 1.91 (1.40 – 2.69) | 3.32 (2.51 – 3.37) |
-| Time TTC < 2.5 s [s] | 1.1 (0.1 – 2.7) | 0.4 (0.0 – 1.4) | 0.0 (0.0 – 0.0) |
-| Traction [kJ/km] | 515 (415 – 643) | — | 471 (455 – 503) |
-| Braked [kJ/km] | 396 (289 – 551) | — | 279 (248 – 315) |
+| Jerk [m/s³] | 1.47 (1.20 – 1.78) | 0.93 (0.74 – 1.20) | 0.80 (0.74 – 0.89) |
+| Brake p95 [m/s²] | 1.34 (1.08 – 1.54) | 1.50 (1.26 – 2.00) | 0.55 (0.53 – 0.60) |
+| Cycles / min | 8.0 (5.0 – 10.0) | 3.0 (1.0 – 5.0) | 4.7 (4.6 – 4.7) |
+| Mean gap [m] | 6.5 (4.8 – 8.8) | 4.2 (3.3 – 6.2) | 4.3 (3.6 – 5.0) |
+| TTC min [s] | 1.64 (1.03 – 2.33) | 1.91 (1.40 – 2.69) | 3.33 (2.60 – 3.39) |
+| Time TTC < 2.5 s [s] | 1.1 (0.1 – 2.7) | 0.4 (0.0 – 1.5) | 0.0 (0.0 – 0.0) |
+| Traction [kJ/km] | 515 (415 – 643) | — | 476 (464 – 503) |
+| Braked [kJ/km] | 396 (289 – 551) | — | 284 (252 – 317) |
 "Median (quartiles): NGSIM drivers (783 and 146 windows) and our 12 baseline runs" {#tab-human}
 
 Compared with human drivers, our system:
 
-- **brakes more gently**: 0.55 m/s² against 1.34 (1.49 in the slow windows). This difference is clear;
-- **is smoother**: jerk 0.76 m/s³ against 1.47. Against the slow windows (0.93) the difference is within the variation among humans;
+- **brakes more gently**: 0.55 m/s² against 1.34 (1.50 in the slow windows). This difference is clear;
+- **is smoother**: jerk 0.80 m/s³ against 1.47. Against the slow windows (0.93) the difference is within the variation among humans;
 - **switches between pedals** 4.7 times per minute: less than all humans (8), more than the slow windows (3);
-- **keeps a shorter gap** than all humans (3.9 against 6.5 m), but about the same as in the slow windows (4.2 m);
+- **keeps a shorter gap** than all humans (4.3 against 6.5 m), but about the same as in the slow windows (4.2 m);
 - **is less often in danger**: in the median run the TTC never goes below 2.5 s, and its minimum is 3.3 s against 1.6 s. The cut-in runs with a contact are included (down to 0.7 s).
 
-It also uses 8% less traction energy (471 against 515 kJ/km). A study on production cars also found lower consumption with ACC at low speed .cite {moawad2024}, but the two numbers cannot be compared directly.
+It also uses 8% less traction energy (476 against 515 kJ/km). A study on production cars also found lower consumption with ACC at low speed .cite {moawad2024}, but the two numbers cannot be compared directly.
 So our system drives more calmly than humans in a queue. This does not mean it is always safer: the human windows contain no cut-ins like the ones behind our 16 contacts.
-
-## Discussion and limitations
-
-- **The camera helps only up close.** The fusion beats the radar only between 1.5 and 3 m. So the claim of the introduction, that fusion is less noisy than each sensor alone, holds only there.
-  The camera should also help to reject radar false targets, but our scenarios have too few of them to test it.
-- **Sensor quality does not change the driving** within the five settings. Much worse sensors, or a harder scenario, would be needed to find the limit.
-- **Cut-in contacts come from the sensor set.** One front camera and one front radar, a constraint of the project, cannot see a car beside the ego.
-- **The noise is artificial.** CARLA sensors are perfect and we add the noise ourselves. So compare settings and sensors, do not read the errors as real-world values.
-- **Few runs.** With 12 runs per setting, small differences mean nothing.
-- **Humans are only a reference.** They drive faster, on other roads, in other traffic and are measured with noisy instruments. For I-80 and US-101 we used only the first 4 million records of each.
