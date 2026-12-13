@@ -1,23 +1,23 @@
 # Benchmark and results {#sec-results}
 
-This chapter evaluates the system on the four stop-and-go scenarios, studies how much the quality of each sensor changes the result, and compares the driving behaviour with real human drivers.
-All the figures come from the simulator runs described below and are reproducible with the scripts of the repository (`scripts/benchmark.sh`, `scripts/report_figures.py`).
+This chapter answers three questions: how good is the system, how much do better or worse sensors matter, and how does it drive compared with real people.
+All numbers can be reproduced with `scripts/benchmark.sh` and `scripts/report_figures.py`.
 
 ## Experimental setup
 
 ### Scenarios
 
-Every scenario is a stalled motorway queue on Town06: two cars ahead of the ego and one behind it in its lane, and a short queue in the adjacent lane.
-The leader of the queue creeps a few metres and stops, over and over, and every other car follows the one in front with its own car-following driver (IDM).
-The four scenarios are those of .ref {tab-scenarios}: they differ in the speed of the queue (peak of the leader about 7 km/h in the slow ones, about 11 km/h in the fast ones) and in the presence of a car of the adjacent queue that squeezes in front of the ego in 3 s.
+All scenarios are a motorway queue on Town06: two cars ahead of the ego, one behind, and a short queue in the next lane.
+The first car moves a few metres and stops, again and again. The others follow the car in front with a standard car-following model (IDM).
+The four scenarios of .ref {tab-scenarios} change two things: the speed of the queue (slow: up to 7 km/h, fast: up to 11 km/h), and whether a car from the next lane cuts in front of the ego.
 
-Each run lasts 90 s of simulated time at 20 Hz. The cut-in starts at a random time between 25 s and 40 s.
-Each scenario is run with three seeds, which change the spawn point, the vehicle models and the stops of the leader.
+A run lasts 90 s at 20 Hz. The cut-in happens at a random time between 25 s and 40 s.
+Each scenario is run three times with different random seeds (start point, car models, stops of the first car).
 
 ### Sensor settings
 
-The sensor study keeps the system fixed and changes one sensor parameter at a time, in the five settings of .ref {tab-settings}.
-The baseline is the configuration of the platform chapter. Each setting is run on all the scenarios with the same three seeds, so a setting has 12 runs and the study has 60.
+We change one sensor parameter at a time, as in .ref {tab-settings}. The baseline is the setup of the platform chapter.
+Every setting runs all scenarios and seeds: 12 runs per setting, 60 in total.
 
 | Setting      | Changed parameter                               |
 |--------------|-------------------------------------------------|
@@ -28,18 +28,19 @@ The baseline is the configuration of the platform chapter. Each setting is run o
 | Radar 24000  | radar 24000 points/s                            |
 "Sensor settings of the benchmark" {#tab-settings}
 
-The perception is replayed from the recorded sensor data: the clean camera boxes and radar points are stored once, and the noise is applied when the run is processed.
-The camera boxes get 1.5 px of noise on every edge and 5% of missed detections. The radar gets one range and one speed error per target and frame (0.10 m and 0.10 m/s, as in automotive radars),
-independent jitter on every point, 3% of lost frames and about three short-lived ghost targets per minute.
-Both noise models are the same for every setting. The radar noise is drawn once per target and not once per point, so that a radar with more points does not average the error away.
+The sensor data are recorded without noise, and the noise is added afterwards, in the same way for every setting:
+
+- **camera**: 1.5 px of error on each box edge, 5% of detections missed;
+- **radar**: 0.10 m and 0.10 m/s of error per car, small random jitter on each point, 3% of frames lost, about three false targets per minute.
+
+The radar error is drawn once per car, not once per point, so that more points do not simply average it away.
 
 ### Metrics
 
-The **estimation** metrics compare the estimate of the gap with the ground truth of the simulator. They are computed on the frames where the lead is centred in the ego lane (lateral offset below 1 m),
-so that a car that is only half in the lane is not counted as an error of the sensors. The error is the standard deviation of the gap error, per range of true gap, plus the RMSE over the whole run.
-A *false warning* is a warning that is not near a critical situation, one in which the true TTC gets below 2.5 s.
+**Estimation** metrics compare the estimated gap with the true one, only when the car ahead is well inside our lane (less than 1 m off centre).
+A warning is **false** if there is no real danger nearby, that is, the true time to collision (TTC, time left before hitting the car ahead) never goes below 2.5 s.
 
-The **driving** metrics describe how the ego vehicle behaves, and are computed from its recorded speed:
+**Driving** metrics describe how the ego moves:
 
 | Group   | Metric                          | Meaning                                                                 |
 |---------|---------------------------------|-------------------------------------------------------------------------|
@@ -54,20 +55,19 @@ The **driving** metrics describe how the ego vehicle behaves, and are computed f
 | Energy  | traction and braked energy      | energy at the wheels per kilometre (see below)                          |
 "Driving metrics" {#tab-metrics}
 
-The speed is smoothed with a moving average before it is derived, to remove the shake of the physics engine; the window is 0.5 s for the sensor study and 1.0 s for the comparison with human drivers (see .ref {sec-human}).
-Comfort and energy stop at the first contact, after which the runner brakes and keeps the ego still.
+The speed is smoothed before computing these metrics, to remove the shaking of the simulator: over 0.5 s in the sensor study, over 1.0 s in the comparison with humans (.ref {sec-human}).
+After a first contact the ego is stopped, so comfort and energy are measured only up to that point.
 
-The energy is the energy that the wheels of a real mid-size saloon (1850 kg, rolling coefficient 0.010, drag area 0.51 m², air density 1.2 kg/m³) would need to drive the recorded speed.
-It is not a fuel consumption: there is no powertrain and no regeneration, so it is useful to compare two ways of driving and not to predict litres. The traction force is
-$ F = m a + m g C_r + \tfrac{1}{2} \rho C_d A v^2 $,
-the traction energy is the integral of $ \max(F, 0)\, v $ over the distance, and the braked energy is the integral of $ \max(-F, 0)\, v $.
-CARLA's own coast-down is stronger than that of a real car, which is why a model of a real car was preferred to the simulator.
+The energy is what a real mid-size car (1850 kg) would need at the wheels to drive the same speed profile. It is not fuel consumption: it only compares two ways of driving.
+The force is $ F = m a + m g C_r + \tfrac{1}{2} \rho C_d A v^2 $, with $ C_r = 0.010 $, $ C_d A = 0.51 $ m² and $ \rho = 1.2 $ kg/m³.
+Traction energy sums the positive force over the distance, braked energy the negative one.
+We use this model because the simulator slows a free-rolling car much more than a real one.
 
 ## Gap estimation
 
 ### Accuracy by distance
 
-.ref {fig-range} and .ref {tab-range} show the error of the three estimates in the baseline setting, for the lead centred in the ego lane.
+.ref {fig-range} and .ref {tab-range} show how much radar, camera and fusion are wrong at different distances (baseline setting).
 
 ![Gap error by distance](../figures/estimation-by-range.png "Standard deviation of the gap error by true distance to the lead, baseline setting, 12 runs. The vertical axis is logarithmic.") {#fig-range}
 
@@ -79,20 +79,22 @@ CARLA's own coast-down is stronger than that of a real car, which is why a model
 | 5 – 50 m | 6729 | 0.040 | 0.260 | 0.133 |
 "Standard deviation of the gap error by distance, baseline setting" {#tab-range}
 
-The radar is accurate at every range above 1.5 m (0.03 – 0.10 m), and the camera is much worse (0.16 – 0.77 m): a single camera measures the distance indirectly and its error grows with the square of the distance.
-The fusion is better than the radar between 1.5 m and 3 m (0.031 m against 0.097 m) and as good as the radar between 3 m and 5 m (0.034 m).
-It is worse than the radar beyond 5 m (0.133 m against 0.040 m, with a bias of 0.04 m), and it is not reliable below 1.5 m, where there are few frames and the camera loses the bottom of the lead.
-The camera never beats the radar on the distance in this simulator, which is expected because the radar noise is lower than the camera noise at every range.
-In the warnings the camera adds nothing measurable in these runs: the radar alone also raises no false warning and misses the same critical situations as the fusion (.ref {tab-settings-estimation}).
-The unfiltered camera alone raises many false warnings, and the fusion keeps the zero of the radar.
+- The **radar** is accurate above 1.5 m (0.03 – 0.10 m).
+- The **camera** is much worse (0.16 – 0.77 m): from a single image, distance can only be guessed, and the guess gets worse with distance.
+- The **fusion** beats the radar between 1.5 and 3 m, matches it between 3 and 5 m, and is worse beyond 5 m (0.133 against 0.040 m).
+- Below 1.5 m there are few frames and the camera no longer sees the bottom of the car ahead, so no estimate is reliable.
+
+The camera does not help the warnings either: the radar alone gives the same result as the fusion (.ref {tab-settings-estimation}).
+The camera alone gives many false warnings, the fusion none.
 
 ### Weighting of the camera
 
-The Kalman filter weights the two sensors with the inverse of the variance that each measurement declares.
-The radar declares 0.10 m, which matches its real error. The camera declares the error that a pixel error causes in the geometry of the camera (it grows with the square of the distance), plus a constant model error.
-In the first version this constant was 0.08 m, and the fusion was worse than the radar even at 3 – 5 m (0.137 m of RMSE against 0.034 m).
-The reason is that the camera error does not average out over the frames: the same lead produces nearly the same bias for several frames, and the filter, which assumes independent errors, trusted it too much.
-.ref {tab-floor} shows the effect of raising the constant on the 12 baseline recordings.
+The Kalman filter trusts a sensor more when the sensor declares a smaller error.
+The radar declares 0.10 m, which is its real error. The camera declares an error that grows with distance, plus a fixed part.
+
+At first the fixed part was 0.08 m, and the fusion was worse than the radar even between 3 and 5 m.
+The reason: the filter assumes that the error changes at every frame, but the camera repeats almost the same error for many frames. So the filter trusted it too much.
+.ref {tab-floor} shows the effect of a larger fixed part on the 12 baseline recordings.
 
 | Camera model error | 1.5 – 3 m | 3 – 5 m | beyond 5 m |
 |--------------------|-----------|---------|------------|
@@ -100,59 +102,55 @@ The reason is that the camera error does not average out over the frames: the sa
 | 0.15 m             | 0.126     | 0.099   | 0.140      |
 | 0.25 m (chosen)    | 0.088     | 0.034   | 0.138      |
 | 0.35 m             | 0.087     | 0.044   | 0.144      |
-"RMSE of the fused gap [m] for the constant model error of the camera sigma, baseline recordings" {#tab-floor}
+"Fused gap RMSE [m] for each fixed camera error" {#tab-floor}
 
-The value of 0.25 m was chosen on the same recordings that were used to measure it, so it is not an independent result.
-For a check on independent data, four new runs of 300 s (one per scenario) were made with the final value: the standard deviation of the fused error was 0.039 m, 0.036 m and 0.121 m for 1.5 – 3 m, 3 – 5 m and beyond 5 m,
-against 0.056 m, 0.031 m and 0.056 m of the radar. The picture is the same: the fusion is better than the radar at short range and worse beyond 5 m.
-A single scale factor on the camera sigma improves the short range but worsens the long range (with a factor of 3 the error at 3 – 5 m drops from 0.137 m to 0.039 m, but beyond 5 m it grows from 0.167 m to 0.255 m),
-and the cause of this trade-off was not investigated. A distance-dependent weight and a gate on the innovation are the next steps.
+We chose 0.25 m using the same recordings that measure it, so we checked it on four new runs of 300 s.
+There the fusion error was 0.039, 0.036 and 0.121 m (ranges 1.5 – 3 m, 3 – 5 m, beyond 5 m), against 0.056, 0.031 and 0.056 m for the radar: better up close, worse far away, as before.
+Making the camera error larger or smaller by a constant factor only moves the problem from one range to the other. Weights that depend on distance are a possible next step.
 
 ### Effect of the sensor settings
 
-.ref {fig-settings} and .ref {tab-settings-estimation} show the RMSE of the gap over the whole run and the false warnings for the five settings.
+.ref {fig-settings} and .ref {tab-settings-estimation} show the gap error over the whole run (RMSE, a kind of average error) and the false warnings.
 
 ![Estimation error by sensor setting](../figures/estimation-by-setting.png "Left: RMSE of the gap over the whole run, for each sensor setting. Right: false warnings of the camera used alone against the fusion, 12 runs of 90 s for each setting.") {#fig-settings}
 
-| Setting       | Radar RMSE [m] | Camera RMSE [m] | Fusion RMSE [m] | False warnings, camera alone (unfiltered) | False warnings, radar alone | False warnings, fusion |
+| Setting | RMSE radar [m] | RMSE camera [m] | RMSE fusion [m] | False warn. camera | False warn. radar | False warn. fusion |
 |---------------|----------------|-----------------|-----------------|-------------------------------------------|-----------------------------|------------------------|
-| Baseline (640×360, 6000 pts/s) | 0.32 | 0.62 | 0.28 | 35 | 0 | 0 |
+| Baseline | 0.32 | 0.62 | 0.28 | 35 | 0 | 0 |
 | Camera 320×180 | 0.32 | 0.60 | 0.34 | 86 | 0 | 0 |
 | Camera 1280×720 | 0.29 | 0.57 | 0.25 | 6 | 0 | 0 |
 | Radar 1500 pts/s | 0.34 | 0.48 | 0.27 | 39 | 0 | 0 |
 | Radar 24000 pts/s | 0.32 | 0.63 | 0.29 | 37 | 0 | 0 |
-"Gap RMSE and false warnings by sensor setting (12 runs each)" {#tab-settings-estimation}
+"Gap error and false warnings by setting (12 runs each; camera warnings are unfiltered)" {#tab-settings-estimation}
 
-The RMSE over the whole run is dominated by the frames in which the car ahead changes (the cut-in scenarios), where the estimate legitimately jumps; for this reason the differences between settings (0.25 – 0.34 m for the fusion) are small and within the run-to-run variation.
-The only clear effect is the resolution of the camera on the false warnings of the camera alone: 86 at 320 × 180, 35 at 640 × 360 and 6 at 1280 × 720. With the radar alone and with the fusion there are none in any setting.
-The number of radar points does not change the error: the radar noise is dominated by the error per target, which more points do not reduce.
+The fusion error is similar in all settings (0.25 – 0.34 m). It is mostly due to the moments when the car ahead changes (cut-in), where the estimate has to jump.
+The only clear effect is on the camera alone: a higher resolution means fewer false warnings (86, 35, 6). More radar points change nothing, because the main radar error is per car.
 
 ## Driving behaviour
 
 ### Effect of the sensor settings
 
-.ref {fig-driving} and .ref {tab-driving} show the driving metrics of the five settings (median of 12 runs).
+.ref {fig-driving} and .ref {tab-driving} show how the ego drives in the five settings (median of 12 runs).
 
-![Driving metrics by sensor setting](../figures/sensor-study-driving.png "Driving metrics by sensor setting. Each dot is a run, the bar is the median. Speed smoothed over 0.5 s.") {#fig-driving}
+!(90%)[Driving metrics by sensor setting](../figures/sensor-study-driving.png "Driving metrics by sensor setting. Each dot is a run, the bar is the median. Speed smoothed over 0.5 s.") {#fig-driving}
 
-| Setting       | Jerk [m/s³] | Ego/lead accel. | Braking p95 [m/s²] | Cycles/min | Min. TTC [s] | Traction [kJ/km] | Contacts |
+| Setting | Jerk [m/s³] | Ego / lead acc. | Brake p95 [m/s²] | Cycles / min | TTC min [s] | Energy [kJ/km] | Hits |
 |---------------|-------------|-----------------|--------------------|------------|--------------|------------------|----------|
-| Baseline (640×360, 6000 pts/s) | 1.44 | 0.95 | 0.62 | 5.3 | 3.32 | 515 | 3 |
+| Baseline | 1.44 | 0.95 | 0.62 | 5.3 | 3.32 | 515 | 3 |
 | Camera 320×180 | 1.54 | 0.93 | 0.62 | 5.3 | 3.19 | 519 | 3 |
 | Camera 1280×720 | 1.59 | 0.96 | 0.64 | 5.8 | 3.28 | 533 | 3 |
 | Radar 1500 pts/s | 1.57 | 0.94 | 0.60 | 5.3 | 3.36 | 520 | 3 |
 | Radar 24000 pts/s | 1.61 | 0.94 | 0.62 | 5.3 | 3.19 | 519 | 4 |
-"Driving metrics by sensor setting (median of 12 runs; contacts are the total of the 12 runs)" {#tab-driving}
+"Driving metrics by setting (medians of 12 runs; hits are totals)" {#tab-driving}
 
-None of the sensor settings changes the driving in a way that can be separated from the variation between runs: the medians differ by less than the spread of the dots in .ref {fig-driving}.
-In particular, a better camera or a radar with more points does not reduce the contacts or increase the minimum TTC, and a worse sensor does not make the ride less comfortable.
-The ego accelerates a little less than the lead (ratio 0.93 – 0.96), so it does not amplify the stop-and-go wave of the queue.
-This is a negative result of the study, and it has a simple reason: with these noise models the gap is already known to a few centimetres, and the controller does not need more.
-A different result should be expected with a much noisier sensor, which the five settings do not reach.
+No setting changes the driving: the differences are smaller than those between one run and another.
+Better sensors do not mean fewer contacts, and worse sensors do not make the ride less comfortable.
+The reason is simple: even with noise the gap is known to a few centimetres, which is enough for the controller. To see an effect, the sensors would have to be much worse.
+In all settings the ego accelerates a bit less than the car ahead (ratio 0.93 – 0.96), so it does not make the stop-and-go wave worse.
 
 ### Effect of the scenario
 
-The scenario matters much more than the sensor, as .ref {tab-scenarios-driving} shows; the 15 runs of each scenario are pooled over the five settings.
+The scenario matters much more than the sensors (.ref {tab-scenarios-driving}, 15 runs per scenario).
 
 | Scenario    | Runs | Jerk [m/s³] | Min. TTC [s] | Runs with a contact | Contacts | Safety brakes |
 |-------------|------|-------------|--------------|---------------------|----------|---------------|
@@ -162,60 +160,55 @@ The scenario matters much more than the sensor, as .ref {tab-scenarios-driving} 
 | fast cut-in | 15 | 1.77 | 3.31 | 10 | 11 | 98 |
 "Driving metrics by scenario (median over the runs; the other columns are totals)" {#tab-scenarios-driving}
 
-There is no contact in the 30 runs of the two jam scenarios. All the 16 contacts are in the cut-in scenarios, in 15 of their 30 runs, and the runner had to brake for safety 256 times in them (against none in the jam scenarios).
-In the runs that were inspected the other vehicle was the car that cuts in, which touches the ego on its side while it is still in the blind spot of the front sensors: the sensors see it only when it is in front.
-This is a limitation of the sensor set (a single front camera and a front radar), not of the estimate, and it is why the sensor settings do not change the number of contacts.
+All 16 contacts happen in the cut-in scenarios, in 15 of their 30 runs. There the runner also had to brake for safety 256 times, against none in the jam scenarios.
+In the runs we checked, the cutting car hits the ego on the side, where our front camera and radar cannot see it. They see it only once it is in front.
+So the limit is the sensor set, not the estimate, and this is why changing sensor settings does not help.
 
-Runs of 300 s on each scenario (one seed) ended without contacts, with a minimum TTC of 3.0 s or more on three scenarios and 1.3 s on the fast cut-in.
-Longer runs of 600 s were also tried, and they were discarded: the straight lane of the scenario ends after about 350 m, the ego reaches the bend and is hit from behind, so those contacts say nothing about the driving.
+Longer runs of 300 s ended without contacts (minimum TTC at least 3.0 s, except 1.3 s in the fast cut-in).
+Runs of 600 s were discarded: the straight road ends after about 350 m, and in the bend the ego gets hit from behind.
 
 ## Comparison with human drivers {#sec-human}
 
-To put the numbers in context, the same metrics were computed on real human drivers, from the NGSIM trajectory data set .cite {ngsim2016}: vehicle positions recorded at 10 Hz on freeways (I-80 and US-101) and on two urban streets (Lankershim Boulevard and Peachtree Street).
-No driver model was simulated: every window is a real human who follows a real car.
+We computed the same metrics on real drivers, using the NGSIM data set .cite {ngsim2016}: car positions recorded at 10 Hz on two freeways and two city streets.
+No human is simulated: these are real people following real cars.
 
-A window is 60 s in which a human follows the same lead in the same lane, never goes faster than 30 km/h and stands still at least once, which gives 783 windows (647 on I-80, 103 on Lankershim, 20 on Peachtree, 13 on US-101).
-Every window is converted into a recording (the follower is the ego, its leader is the lead, the gap is bumper to bumper), so that the metrics use exactly the same code as the simulated runs.
-Two points limit the comparison:
+We took every 60 s window where a driver follows the same car in the same lane, stays below 30 km/h and stops at least once: 783 windows.
+The same code then computes the metrics for humans and for our system. Two limits apply:
 
-- The speed of the NGSIM vehicles is noisy. With the smoothing of 0.5 s used above, the median jerk of the humans is 3.2 m/s³, and with 1.0 s it is 1.5 m/s³, so most of the first value is measurement noise.
-  The comparison uses a smoothing of 1.0 s for both sides; the jerk of .ref {fig-driving} (0.5 s) is therefore not comparable with that of .ref {tab-human}.
-- The simulated queue is slower than the human traffic: our runs average 1 – 3 km/h and the human windows cover 122 m in 60 s (median), about 7 km/h. A second column restricts the humans to the 146 windows that cover at most 70 m, a speed close to ours.
-  The energy per kilometre of that subset is not reported, because with so few metres per window it is not reliable.
+- NGSIM speeds are noisy. Smoothing over 0.5 s gives a human jerk of 3.2 m/s³, over 1.0 s only 1.5 m/s³. So here both sides use 1.0 s, and these jerk values cannot be compared with those of .ref {fig-driving}.
+- Our queue is slower than real traffic (1 – 3 km/h against about 7 km/h). So we also show the 146 slowest windows. Their energy is left out, because they cover too few metres to measure it well.
 
 ![Human drivers and our system](../figures/human-vs-system.png "Driving metrics of 783 real human windows (NGSIM) and of the 12 baseline runs of our system. Box: quartiles; line: median; whiskers: 1.5 times the interquartile range. Speed smoothed over 1.0 s.") {#fig-human}
 
-| Metric                               | Human drivers, all windows | Human drivers, slow windows | Our system |
+| Metric | Humans, all | Humans, slow | Our system |
 |--------------------------------------|----------------------------|-----------------------------|------------|
-| Jerk RMS (m/s³) | 1.47 (1.20 – 1.78) | 0.93 (0.74 – 1.18) | 0.76 (0.71 – 0.88) |
-| Braking, 95th percentile (m/s²) | 1.34 (1.08 – 1.54) | 1.49 (1.26 – 1.99) | 0.55 (0.51 – 0.60) |
-| Accelerate–brake cycles per minute | 8.0 (5.0 – 10.0) | 3.0 (1.0 – 5.0) | 4.7 (4.5 – 4.7) |
-| Mean gap (m) | 6.5 (4.8 – 8.8) | 4.2 (3.3 – 6.2) | 3.9 (3.4 – 5.0) |
-| Minimum TTC (s) | 1.64 (1.03 – 2.33) | 1.91 (1.40 – 2.69) | 3.32 (2.51 – 3.37) |
-| Time with TTC < 2.5 s (s per window) | 1.1 (0.1 – 2.7) | 0.4 (0.0 – 1.4) | 0.0 (0.0 – 0.0) |
-| Traction energy (kJ/km) | 515 (415 – 643) | — | 471 (455 – 503) |
-| Braked energy (kJ/km) | 396 (289 – 551) | — | 279 (248 – 315) |
-"Median (and quartiles) of the metrics for human drivers (NGSIM, 783 and 146 windows) and for the 12 baseline runs of the system, speed smoothed over 1.0 s" {#tab-human}
+| Jerk [m/s³] | 1.47 (1.20 – 1.78) | 0.93 (0.74 – 1.18) | 0.76 (0.71 – 0.88) |
+| Brake p95 [m/s²] | 1.34 (1.08 – 1.54) | 1.49 (1.26 – 1.99) | 0.55 (0.51 – 0.60) |
+| Cycles / min | 8.0 (5.0 – 10.0) | 3.0 (1.0 – 5.0) | 4.7 (4.5 – 4.7) |
+| Mean gap [m] | 6.5 (4.8 – 8.8) | 4.2 (3.3 – 6.2) | 3.9 (3.4 – 5.0) |
+| TTC min [s] | 1.64 (1.03 – 2.33) | 1.91 (1.40 – 2.69) | 3.32 (2.51 – 3.37) |
+| Time TTC < 2.5 s [s] | 1.1 (0.1 – 2.7) | 0.4 (0.0 – 1.4) | 0.0 (0.0 – 0.0) |
+| Traction [kJ/km] | 515 (415 – 643) | — | 471 (455 – 503) |
+| Braked [kJ/km] | 396 (289 – 551) | — | 279 (248 – 315) |
+"Median (quartiles): NGSIM drivers (783 and 146 windows) and our 12 baseline runs" {#tab-human}
 
-Against the human drivers, the system:
+Compared with human drivers, our system:
 
-- **brakes more gently**: its 95th percentile of the deceleration is 0.55 m/s², against 1.34 m/s² for all the humans and 1.49 m/s² for the slow windows, a robust difference;
-- **is smoother**: the jerk is 0.76 m/s³ against 1.47 m/s³ for all the windows. In the slow windows the difference shrinks to 0.76 against 0.93 m/s³, which is less than the spread of the humans (0.74 – 1.18 m/s³);
-- **does not brake and accelerate more often**: 4.7 cycles per minute against 8 (all windows); but in the slow windows the humans have fewer cycles (3 per minute) than the system;
-- **keeps a smaller gap**: 3.9 m against 6.5 m for all the humans, and 4.2 m in the slow windows, so the comparison with the slow windows shows no difference in the gap;
-- **spends less time in critical situations** in the median: no time with TTC below 2.5 s against 1.1 s per window, and a minimum TTC of 3.3 s against 1.6 s. The cut-in runs with a contact are in the distribution (their minimum TTC goes down to 0.7 s), and the metrics stop at their first contact.
+- **brakes more gently**: 0.55 m/s² against 1.34 (1.49 in the slow windows). This difference is clear;
+- **is smoother**: jerk 0.76 m/s³ against 1.47. Against the slow windows (0.93) the difference is within the variation among humans;
+- **switches between pedals** 4.7 times per minute: less than all humans (8), more than the slow windows (3);
+- **keeps a shorter gap** than all humans (3.9 against 6.5 m), but about the same as in the slow windows (4.2 m);
+- **is less often in danger**: in the median run the TTC never goes below 2.5 s, and its minimum is 3.3 s against 1.6 s. The cut-in runs with a contact are included (down to 0.7 s).
 
-The traction energy is 8% lower for the system (471 against 515 kJ/km, median), which goes in the direction of the lower consumption of the ACC at low speed that was reported on a fleet of production vehicles .cite {moawad2024},
-but the two quantities are not comparable: that study measures fuel on commuting trips, and here the driven speed profiles are different.
-These numbers show that the system drives in a calmer way than human drivers in a queue; they do not show that it is safer in every situation: the 16 contacts of the cut-in runs have no equivalent in the human windows, which contain only following a leader.
+It also uses 8% less traction energy (471 against 515 kJ/km). A study on production cars also found lower consumption with ACC at low speed .cite {moawad2024}, but the two numbers cannot be compared directly.
+So our system drives more calmly than humans in a queue. This does not mean it is always safer: the human windows contain no cut-ins like the ones behind our 16 contacts.
 
 ## Discussion and limitations
 
-- **The camera improves the distance only at short range, and does not improve the warnings in these runs.** The radar is better than the camera at every distance in this simulator, and the fusion is better than the radar only between 1.5 m and 3 m and equal up to 5 m.
-  The statement of the introduction, that the fusion has less noise than either single sensor, is therefore true only for that range and not in general. The radar alone raises no false warning and misses the same critical situations as the fusion, so this benchmark does not show a benefit of the camera on the warnings;
-  its expected role, to reject radar ghost targets that are not vehicles in the ego lane, is not exercised by the scenarios, which have only a few injected ghosts that the radar logic already rejects.
-- **The sensor quality has no visible effect on the driving** in the range of the five settings. A study of the limit of the system needs a sensor that is much worse than the baseline, or a scenario in which the estimate is the bottleneck.
-- **The cut-in contacts are caused by the sensor set.** One front camera and one front radar do not see a car that is beside the ego, and the contacts happen before the car is in front. This is a limit of the constraint of the project (a single camera and a single radar), not of the filter.
-- **The noise is synthetic.** The camera boxes and the radar points are perfect in CARLA, and the noise is added with parameters chosen from automotive radars and from a pixel-noise model. The absolute errors are those of the model, and only the comparisons between sensors and between settings are meaningful.
-- **Few runs.** Each setting has 12 runs and each scenario 3 seeds, with large differences between runs; small differences between settings (for example 1.44 and 1.61 m/s³ of jerk) cannot be interpreted.
-- **The human baseline is a reference, not a controlled experiment.** The human drivers are in different traffic, at a higher speed, on different roads and measured with a noisy instrument; the data of I-80 and US-101 are also truncated (the first 4 million records of each).
+- **The camera helps only up close.** The fusion beats the radar only between 1.5 and 3 m. So the claim of the introduction, that fusion is less noisy than each sensor alone, holds only there.
+  The camera should also help to reject radar false targets, but our scenarios have too few of them to test it.
+- **Sensor quality does not change the driving** within the five settings. Much worse sensors, or a harder scenario, would be needed to find the limit.
+- **Cut-in contacts come from the sensor set.** One front camera and one front radar, a constraint of the project, cannot see a car beside the ego.
+- **The noise is artificial.** CARLA sensors are perfect and we add the noise ourselves. So compare settings and sensors, do not read the errors as real-world values.
+- **Few runs.** With 12 runs per setting, small differences mean nothing.
+- **Humans are only a reference.** They drive faster, on other roads, in other traffic and are measured with noisy instruments. For I-80 and US-101 we used only the first 4 million records of each.
