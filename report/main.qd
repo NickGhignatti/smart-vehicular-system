@@ -8,6 +8,9 @@
 .theme {paperwhite} layout:{latex}
 .pageformat size:{A4}
 
+.css
+    table { break-inside: avoid; max-width: 100%; font-size: 0.85em; }
+
 .pagemargin {bottomcenter}
     .currentpage
 
