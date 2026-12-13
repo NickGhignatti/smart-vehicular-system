@@ -38,6 +38,20 @@ def test_run_app_saves_a_usable_recording(cfg, scenario):
     assert fake_carla.FakeClient.world.actors == []
 
 
+def test_session_restores_the_shared_server_when_interrupted(cfg):
+    from svs.sim.session import CarlaSession
+    with pytest.raises(KeyboardInterrupt):
+        with CarlaSession(cfg.carla) as session:
+            world = session.world
+            bp = world.get_blueprint_library().find("vehicle.tesla.model3")
+            session.track(world.spawn_actor(bp, world.get_map().get_spawn_points()[0]))
+            assert world.settings.synchronous_mode
+            raise KeyboardInterrupt
+    assert world.actors == []
+    assert world.settings.synchronous_mode is False
+    assert world.settings.fixed_delta_seconds is None
+
+
 def test_evaluate_on_fake_recording(cfg):
     from svs.apps import evaluate, run_scenario
     path = run_scenario.run(cfg, scenario="fast_jam", seed=1, seconds=20.0, display=False)
