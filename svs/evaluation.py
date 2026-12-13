@@ -28,6 +28,8 @@ from svs.fusion.tracker import MODES
 from svs.pipeline import replay
 
 MAX_RANGE_M = 50.0
+RANGE_BINS_M = ((0.0, 1.5), (1.5, 3.0), (3.0, 5.0), (5.0, MAX_RANGE_M))
+CENTRED_LATERAL_M = 1.0      # a lead further off our heading is a car changing lane: who "the lead" is, is unclear
 MIN_EPISODE_S = 0.2
 CONTACT_GAP_M = 0.1
 
@@ -95,6 +97,18 @@ def estimate_metrics(est_gap, est_rate, gt_gap, gt_rate):
     }
 
 
+def range_metrics(est_gap, gt_gap, gt_lateral):
+    """Bias and spread of the gap error per true-distance bin (frames with an estimate and a lead ahead in our lane)."""
+    err = np.where(np.abs(gt_lateral) <= CENTRED_LATERAL_M, est_gap - gt_gap, np.nan)
+    rows = []
+    for lo, hi in RANGE_BINS_M:
+        e = err[(gt_gap >= lo) & (gt_gap < hi) & ~np.isnan(err)]
+        rows.append({"range": f"{lo:g}-{hi:g}", "frames": int(len(e)),
+                     "bias_m": float(e.mean()) if len(e) else math.nan,
+                     "std_m": float(e.std()) if len(e) else math.nan})
+    return rows
+
+
 def _nan_to_inf(x):
     # Not np.nan_to_num: it would also turn inf into the largest float.
     return np.where(np.isnan(x), math.inf, x)
@@ -111,6 +125,7 @@ def series(recording, results):
     return {
         "t": recording.timestamps(),
         "gt_gap": recording.truth_array("gap_m"),
+        "gt_lateral": recording.truth_array("lateral_m"),
         "gt_rate": recording.truth_array("range_rate_mps"),
         "gt_ttc": _nan_to_inf(recording.truth_array("ttc_s")),
         "ego_speed": np.array([f.ego_speed_mps for f in recording]),

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from svs.scenarios import SCENARIOS, follower_driver, follower_params, make_scenario
+from svs.scenarios import (SCENARIOS, follower_driver, follower_params, make_scenario)
 
 CAR_LENGTH_M = 4.5
 CARS = 3

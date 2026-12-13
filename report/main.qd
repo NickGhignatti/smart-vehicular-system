@@ -8,6 +8,9 @@
 .theme {paperwhite} layout:{latex}
 .pageformat size:{A4}
 
+.css
+    table { break-inside: avoid; max-width: 100%; font-size: 0.85em; }
+
 .pagemargin {bottomcenter}
     .currentpage
 
@@ -37,5 +40,6 @@
     - chapters/03-state-of-the-art.qd
     - chapters/04-design.qd
     - chapters/05-implementation.qd
+    - chapters/06-results.qd
 
 .bibliography {references.bib} style:{ieee} indexheading:{yes}

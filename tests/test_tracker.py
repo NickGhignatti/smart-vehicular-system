@@ -25,7 +25,8 @@ def radar(gap, rate, sigma=0.3, sigma_rate=0.2, lateral=0.0, vehicle_like=True):
 # --- measurement conversion ------------------------------------------------------------
 
 def test_from_radar_shifts_to_bumper_and_models_noise():
-    cfg = RadarPerceptionConfig(sigma_range_m=0.1, sigma_range_per_m=0.01, sigma_rate_mps=0.2, min_points=2)
+    cfg = RadarPerceptionConfig(sigma_range_m=0.1, sigma_range_per_m=0.01, sigma_rate_mps=0.2, min_points=2,
+                              range_bias_m=0.0)
     m = from_radar(RadarMeasurement(range_m=20.4, range_rate_mps=-1.0, lateral_m=0.3, n_points=5), 0.4, cfg)
     assert (m.source, m.gap_m, m.rate_mps, m.lateral_m) == ("radar", pytest.approx(20.0), -1.0, 0.3)
     assert m.sigma_gap_m == pytest.approx(0.1 + 0.01 * 20.4)

@@ -77,8 +77,10 @@ Each estimate has its uncertainty $ \sigma $. They are averaged giving more weig
 weights = [1.0 / s ** 2 for _, _, s in estimates]
 distance = (sum(w * d for w, (_, d, _) in zip(weights, estimates))
             / sum(weights))
-sigma = math.sqrt(1.0 / sum(weights))
+sigma = math.hypot(math.sqrt(1.0 / sum(weights)), cfg.sigma_model_m)
 ```
+
+The last term is a model error that does not average out from frame to frame (0.25 m, see .ref {sec-results}).
 
 The error of the camera grows quickly with the distance, while the radar error stays almost flat (.ref {fig-error}).
 
@@ -106,7 +108,7 @@ which ignore isolated wrong points. The sign of the speed is kept: negative mean
 ### Making the radar realistic
 
 The CARLA radar is perfect, so a comparison with it would mean little. The degradation model
-([`svs/perception/radar_noise.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/radar_noise.py)) adds noise to every point, loses 3% of the frames
+([`svs/perception/radar_noise.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/radar_noise.py)) adds one range and speed error per target and a jitter on every point, loses 3% of the frames
 and creates **ghost targets**: false objects standing on the road, about three per minute.
 
 ```python "A ghost is a standing object: it comes closer at our own speed." {#lst-ghost}

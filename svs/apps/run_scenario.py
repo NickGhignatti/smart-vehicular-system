@@ -28,8 +28,10 @@ import cv2
 import numpy as np
 
 from svs.apps.common import bumper_offset, camera_height_above_road, open_video_writer, settle
+from svs.apps.evaluate import write_csv
 from svs.control.speed import AccelToSpeed, SpeedController
 from svs.data.recording import FrameData, Recording, RecordingMeta
+from svs.driving_metrics import driving_row
 from svs.hud import draw_warning_hud
 from svs.perception.detector import InstanceSegmentationDetector, YoloDetector
 from svs.pipeline import Pipeline
@@ -56,6 +58,7 @@ FAST_CUT_IN_VISIBLE_M = 3.0
 # While waiting, the cutter holds its rear this far ahead of our bumper (m), at this speed gain (1/s).
 SLOW_CUT_IN_HOLD_M, FAST_CUT_IN_HOLD_M, CUT_IN_HOLD_GAIN = 0.0, 3.5, 0.8
 TRUTH_HORIZON_M = 100.0      # how far ahead along the lane the ground truth looks for the lead
+TRAFFIC_HALF_WIDTH_M = 2.2   # a traffic car sees what overlaps its side, e.g. a car halfway through a lane change
 TRAFFIC_MODELS = ("vehicle.audi.a2", "vehicle.nissan.micra", "vehicle.toyota.prius")
 
 
@@ -86,7 +89,7 @@ def _weather(name):
 
 
 def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
-        detector_name=None, weather="ClearNoon", display=True, video=False):
+        detector_name=None, weather="ClearNoon", display=True, video=False, metrics=False):
     pcfg = cfg.camera_perception
     if detector_name:
         pcfg = dataclasses.replace(pcfg, detector=detector_name)
@@ -134,7 +137,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
             camera_mount_height_m=camera_height_above_road(world, rgb_camera),
             camera_bumper_offset_m=bumper_offset(ego, cfg.camera.x),
             radar_bumper_offset_m=bumper_offset(ego, cfg.radar.x),
-            detector=pcfg.detector, events=list(plan.events),
+            detector=pcfg.detector, events=list(plan.events), radar=asdict(cfg.radar),
             notes=f"map={carla_map.name} weather={weather} mode={mode} "
                   f"carla={sim.client.get_server_version()}")
         log.info("Camera %.2f m above road; bumper offsets camera %.2f m, radar %.2f m",
@@ -231,8 +234,10 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                 if truth is not None and truth.gap_m < SAFETY_GAP_M and ego_v > 0.1:
                     throttle, brake = 0.0, 1.0
                     safety_brakes += 1
+                    frame_data.safety_brake = True
                 if contacts:    # post-collision brake (as on real cars): after any contact, brake and stay stopped
                     throttle, brake = 0.0, 1.0
+                frame_data.throttle, frame_data.brake = throttle, brake
                 ego.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=ego_lane.steer()))
                 follow_spectator(sim.spectator, ego.get_transform())
 
@@ -269,6 +274,11 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
             if recording is not None and len(recording):
                 recording.save(out)
                 log.info("Recording (%d frames, %.0f s) saved to %s", len(recording), recording.duration_s, out)
+                if metrics:
+                    row = driving_row(recording, cfg)
+                    write_csv([row], out.with_name(out.stem + "_driving.csv"))
+                    for key, value in row.items():
+                        log.info("  %-22s %s", key, f"{value:.2f}" if isinstance(value, float) else value)
             if safety_brakes:
                 log.warning("Safety brake used on %d frames (ground-truth gap < %.1f m)", safety_brakes, SAFETY_GAP_M)
             if contacts:
@@ -359,7 +369,8 @@ def _fits(ego, car, gap, slow, lead_v):
     length = 2.0 * car.actor.bounding_box.extent.x
     ahead = rel.gap_m + (speed_mps(car.actor) - speed_mps(ego)) * CUT_IN_LANE_ENTRY_S   # once in our lane
     if slow:
-        room, front, rear_min = gap, ahead, -0.5 * length
+        # Where it is now counts too: it may stop turning in, with our queue right beside it.
+        room, front, rear_min = gap, max(rel.gap_m, ahead), -0.5 * length
     else:
         # It must fit now, and its front must clear the lead, which moves on: count only ~1 s of it,
         # in stop-and-go the lead does not keep its speed for the whole merge.
@@ -372,7 +383,8 @@ def _fits(ego, car, gap, slow, lead_v):
 def _car_ahead(car, pool, radius_m=40.0):
     """Truth of the nearest vehicle ahead of `car` in its lane (its heading axis), among pool."""
     here = car.get_location()
-    return nearest_lead_truth(car, [v for v in pool if v is not car and v.get_location().distance(here) < radius_m])
+    near = [v for v in pool if v is not car and v.get_location().distance(here) < radius_m]
+    return nearest_lead_truth(car, near, TRAFFIC_HALF_WIDTH_M)
 
 
 def _spawn_traffic(world, carla_map, plan, start_wp, sim, vehicles, rng, spacing):

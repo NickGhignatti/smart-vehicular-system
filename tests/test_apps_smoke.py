@@ -45,6 +45,19 @@ def test_evaluate_on_fake_recording(cfg):
     fused = next(r for r in summary if r["mode"] == "fused")
     assert fused["availability"] > 0.8 and fused["gap_rmse_m"] < 1.5
     assert (cfg.output_dir / "report" / "summary.md").exists()
+    assert "jerk_rms_mps3" in (cfg.output_dir / "report" / "driving.csv").read_text()
+    assert "1.5-3" in (cfg.output_dir / "report" / "by_range.csv").read_text()
+
+
+def test_run_app_with_metrics_records_the_pedals_and_scores_the_drive(cfg):
+    from svs.apps import run_scenario
+    path = run_scenario.run(cfg, scenario="fast_jam", seed=2, seconds=20.0, display=False, metrics=True)
+    rec = Recording.load(path)
+    assert rec.meta.radar["points_per_second"] == 6000
+    assert max(f.throttle for f in rec) > 0.0 and max(f.brake for f in rec) > 0.0
+    header, row = path.with_name(path.stem + "_driving.csv").read_text().splitlines()
+    values = dict(zip(header.split(","), row.split(",")))
+    assert values["scenario"] == "fast_jam" and float(values["distance_m"]) > 5.0
 
 
 def test_calibrate_camera_sigma_scale_is_stable_when_reapplied(tmp_path):

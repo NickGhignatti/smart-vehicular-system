@@ -9,7 +9,7 @@ from svs.perception.detector import Detection
 from tests.synthetic import CAMERA, car_detection
 
 # Synthetic cars are boxes flat on the road: their bottom edge is the rear face.
-CFG = CameraPerceptionConfig(bottom_to_rear_m=0.0)
+CFG = CameraPerceptionConfig(bottom_to_rear_m=0.0, width_to_rear_m=0.0, sigma_model_m=0.0)
 
 
 class FakeDetector:
@@ -28,6 +28,13 @@ def test_clean_box_uses_both_methods_and_is_accurate(distance):
     assert method == "ground+width"
     assert abs(d - distance) < 0.02 * distance
     assert sigma > 0
+
+
+def test_model_error_is_a_floor_under_the_sigma():
+    det = car_detection(CAMERA, 5.0)
+    _, plain, _ = estimate_distance(det, CAMERA, CFG)
+    _, floored, _ = estimate_distance(det, CAMERA, dataclasses.replace(CFG, sigma_model_m=0.1))
+    assert floored == pytest.approx((plain ** 2 + 0.1 ** 2) ** 0.5)
 
 
 def test_combined_sigma_is_smaller_than_each_method():
@@ -60,6 +67,13 @@ def test_bottom_to_rear_correction_shifts_ground_estimate():
     d0, _, _ = estimate_distance(det, CAMERA, CFG)
     d1, _, _ = estimate_distance(det, CAMERA, dataclasses.replace(CFG, bottom_to_rear_m=0.9))
     assert d0 - d1 == pytest.approx(0.9)
+
+
+def test_width_to_rear_correction_shifts_width_estimate():
+    det = car_detection(CAMERA, 2.5)                      # bottom out of the image: width only
+    d0, _, method = estimate_distance(det, CAMERA, CFG)
+    d1, _, _ = estimate_distance(det, CAMERA, dataclasses.replace(CFG, width_to_rear_m=0.65))
+    assert method == "width" and d0 - d1 == pytest.approx(0.65)
 
 
 @pytest.mark.parametrize("distance", [10.0, 25.0])

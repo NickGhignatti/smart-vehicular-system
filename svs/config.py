@@ -63,9 +63,12 @@ class CameraPerceptionConfig:
     # Distance estimation.
     car_width_m: float = 1.85
     sigma_car_width_m: float = 0.15
+    sigma_model_m: float = 0.25        # camera error that does not average out over frames (measured on replays); keeps the filter on the radar
     sigma_px: float = 1.5              # TUNE: box-edge pixel noise of the detector in use
     # The lowest visible point of the lead is its rear tires, ahead of its rear bumper.
-    bottom_to_rear_m: float = 0.9
+    bottom_to_rear_m: float = 0.96     # measured by calibrate on the CARLA cars
+    # The widest part of a car is ~0.65 m ahead of its rear bumper, so the apparent width reads that much too far.
+    width_to_rear_m: float = 0.65
     # Camera height above the road. 0 = use the height measured at the start of each run (stored in
     # the recording). TUNE: `calibrate` suggests it when the ground-plane error grows with distance
     # (wrong height), e.g. for recordings made before the settle fix (measured 1.7 m vs 1.4 m).
@@ -105,15 +108,19 @@ class RadarConfig:
 @dataclass(frozen=True)
 class RadarPerceptionConfig:
     # 1-sigma noise of RadarMeasurement, used as Kalman measurement noise.
-    sigma_range_m: float = 0.15
-    sigma_range_per_m: float = 0.005   # extra range sigma per meter of range
-    sigma_rate_mps: float = 0.15
+    sigma_range_m: float = 0.10
+    sigma_range_per_m: float = 0.0     # extra range sigma per meter of range
+    sigma_rate_mps: float = 0.10
     # Systematic range offset (measured - true), removed from every reading.
     # TUNE: `python -m svs calibrate` reports it.
-    range_bias_m: float = 0.0
+    range_bias_m: float = -0.07        # the nearest-return percentile reads short
     # Degradation applied on top of the CARLA detections (CARLA's radar has no noise model).
-    # Real automotive radars: ~0.1 m / ~0.1 m/s per detection, occasional ghost targets.
+    # Real automotive radars: ~0.1 m / ~0.1 m/s per target, occasional ghost targets.
+    # The target error is one draw per frame, shared by all the points of the target (it does not
+    # average away with more points); the point error is the small jitter around it.
     # TUNE: keep these fixed across modes; they define the "realistic radar" of the study.
+    target_depth_noise_m: float = 0.10
+    target_velocity_noise_mps: float = 0.10
     point_depth_noise_m: float = 0.10
     point_velocity_noise_mps: float = 0.10
     frame_dropout: float = 0.03        # probability that a whole radar frame is lost

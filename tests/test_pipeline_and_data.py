@@ -44,6 +44,26 @@ def test_recording_roundtrip(tmp_path):
     assert b.truth is None and b.detections == [] and b.radar_points.shape == (0, 4)
 
 
+def test_recording_keeps_pedals_and_radar_settings(tmp_path):
+    rec = Recording(make_meta(radar={"points_per_second": 6000}))
+    rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4)), throttle=0.3, brake=0.1, safety_brake=True))
+    loaded = Recording.load(rec.save(tmp_path / "r.npz"))
+    assert loaded.meta.radar == {"points_per_second": 6000}
+    frame = loaded.frames[0]
+    assert (frame.throttle, frame.brake, frame.safety_brake) == (0.3, 0.1, True)
+
+
+def test_recording_without_pedals_still_loads(tmp_path):
+    rec = Recording(make_meta())
+    rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4))))
+    path = rec.save(tmp_path / "r.npz")
+    with np.load(path) as npz:
+        old = {k: v for k, v in npz.items() if k not in ("throttle", "brake", "safety_brake")}
+    np.savez(path, **old)
+    frame = Recording.load(path).frames[0]
+    assert math.isnan(frame.brake) and frame.safety_brake is False
+
+
 # --- noise models ---------------------------------------------------------------------------
 
 def test_perturb_keeps_truncated_edges_on_the_border():
@@ -69,7 +89,7 @@ def lead_points(depth=20.0, n=10, closing=2.0):
 
 def test_radar_degrader_noise_dropout_and_ghosts():
     quiet = RadarPerceptionConfig(point_depth_noise_m=0.0, point_velocity_noise_mps=0.0, frame_dropout=0.0,
-                                  ghosts_per_minute=0.0)
+                                  ghosts_per_minute=0.0, target_depth_noise_m=0.0, target_velocity_noise_mps=0.0)
     pts = lead_points()
     assert np.array_equal(RadarDegrader(quiet).apply(pts, 5.0, 0.05), pts)
     always_drop = dataclasses.replace(quiet, frame_dropout=1.0)
@@ -86,10 +106,23 @@ def test_radar_degrader_noise_dropout_and_ghosts():
     assert np.all(ghost[:, 3] < -7.0)                           # CARLA sign: negative when closing in
 
 
+def test_radar_target_noise_does_not_average_away_with_more_points():
+    """One error per target and frame: 10 or 100 points, the measured range is as noisy."""
+    cfg = RadarPerceptionConfig(target_depth_noise_m=0.10, frame_dropout=0.0, ghosts_per_minute=0.0)
+
+    def spread(points):
+        deg = RadarDegrader(cfg, np.random.default_rng(5))
+        return np.std([extract_radar_measurements(deg.apply(lead_points(n=points), 0.0, 0.05)).range_m
+                       for _ in range(400)])
+
+    assert spread(10) == pytest.approx(0.10, abs=0.02)
+    assert spread(100) == pytest.approx(0.10, abs=0.02)
+
+
 def test_radar_ghost_hijacks_nearest_cluster():
     """Why radar-only false warnings happen: a closer stationary ghost wins the extraction."""
     ghosts = RadarPerceptionConfig(point_depth_noise_m=0.0, point_velocity_noise_mps=0.0, frame_dropout=0.0,
-                                   ghosts_per_minute=6000.0)
+                                   ghosts_per_minute=6000.0, target_depth_noise_m=0.0, target_velocity_noise_mps=0.0)
     deg = RadarDegrader(ghosts, np.random.default_rng(3))
     for _ in range(3):
         out = deg.apply(lead_points(depth=45.0, closing=0.0), 8.0, 0.05)

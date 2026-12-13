@@ -30,8 +30,11 @@ class RadarDegrader:
 
         out = np.array(points, dtype=float).reshape(-1, 4)
         if len(out):
-            out[:, DEPTH] = np.maximum(0.1, out[:, DEPTH] + self.rng.normal(0, cfg.point_depth_noise_m, len(out)))
-            out[:, VELOCITY] += self.rng.normal(0, cfg.point_velocity_noise_mps, len(out))
+            depth_error = self.rng.normal(0, cfg.target_depth_noise_m) + self.rng.normal(0, cfg.point_depth_noise_m, len(out))
+            velocity_error = (self.rng.normal(0, cfg.target_velocity_noise_mps)
+                              + self.rng.normal(0, cfg.point_velocity_noise_mps, len(out)))
+            out[:, DEPTH] = np.maximum(0.1, out[:, DEPTH] + depth_error)
+            out[:, VELOCITY] += velocity_error
 
         if self._ghost is not None:
             out = np.vstack([out, self._ghost_points(ego_speed_mps)])
