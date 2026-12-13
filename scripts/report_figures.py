@@ -4,7 +4,6 @@ Run: .venv/bin/python scripts/report_figures.py
 """
 
 import csv
-import shutil
 from pathlib import Path
 
 import matplotlib
@@ -99,12 +98,31 @@ def sensor_study_driving():
     finish(fig, "sensor-study-driving.png")
 
 
+def human_vs_system():
+    human = rows(HUMAN / "human_driving.csv")
+    slow = [r for r in human if number(r["distance_m"]) <= 70]
+    groups = (human, slow, rows(HUMAN / "system_driving.csv"))
+    panels = (("decel_p95_mps2", "How hard it brakes\nm/s², lower is gentler"),
+              ("jerk_rms_mps3", "How jerky the ride is\njerk in m/s³, lower is smoother"),
+              ("min_ttc_s", "Closest call\nseconds left before a crash, higher is safer"))
+    fig, axes = plt.subplots(1, 3, figsize=(11, 3.8))
+    for ax, (name, title) in zip(axes, panels):
+        values = [np.array([number(r[name]) for r in group]) for group in groups]
+        medians = [np.median(v[np.isfinite(v)]) for v in values]
+        bars = ax.bar(("all\nhumans", "slow\nhumans", "our\nsystem"), medians, color=("#BBBBBB", "#888888", COLORS["radar"]))
+        ax.bar_label(bars, labels=[f"{v:.2f}" for v in medians], fontsize=11, padding=2)
+        ax.set_title(title, fontsize=11)
+        ax.set_ylim(0, max(medians) * 1.15)
+        ax.set_yticks([])
+        ax.spines[["top", "right", "left"]].set_visible(False)
+    finish(fig, "human-vs-system.png")
+
+
 def main():
     estimation_by_range()
     estimation_by_setting()
     sensor_study_driving()
-    OUT.mkdir(parents=True, exist_ok=True)
-    shutil.copy(HUMAN / "human_vs_system.png", OUT / "human-vs-system.png")
+    human_vs_system()
     print("figures in", OUT)
 
 
