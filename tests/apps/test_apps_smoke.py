@@ -86,6 +86,7 @@ def test_calibrate_camera_sigma_scale_is_stable_when_reapplied(tmp_path):
     assert second["fusion.camera_sigma_scale"] == pytest.approx(first["fusion.camera_sigma_scale"], abs=0.01)
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")          # a wrong height leaves a sensor with no updates
 def test_calibrate_recovers_a_wrong_camera_height(tmp_path):
     from svs.apps import calibrate
     recording = following_recording(30.0)
