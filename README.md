@@ -25,7 +25,7 @@ Implemented and tested offline.
 
 ## Setup
 
-The CARLA Python client must match the server version exactly. The repo pins **0.9.16** (Python 3.10–3.12); for a 0.9.15 server (lab PCs) pin `carla==0.9.15` (Python 3.7–3.10).
+The CARLA Python client must match the server version exactly. The repo pins **0.9.16** (Python 3.10–3.12); for a 0.9.15 server (lab PCs) pin `carla==0.9.15` (Python 3.10 only). The code needs Python 3.10 or newer.
 With [uv](https://docs.astral.sh/uv/):
 
 ```bash
@@ -151,6 +151,6 @@ svs/
 config/                tuned JSON overrides (calibration.json, best.json)
 docs/                  HOW_IT_WORKS.md
 report/                Quarkdown report
-tests/                 offline tests (pytest), fake CARLA
+tests/                 offline tests (pytest), fake CARLA; folders mirror svs/
 outputs/               recordings, figures, videos (git-ignored)
 ```

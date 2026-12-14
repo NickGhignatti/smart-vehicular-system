@@ -75,6 +75,12 @@ def _collect(cfg, paths):
     return {k: np.array(v, dtype=float) for k, v in data.items()}
 
 
+def _mean_or_nan(values):
+    """np.nanmean without its warning when no value was measured."""
+    measured = values[~np.isnan(values)]
+    return float(measured.mean()) if measured.size else math.nan
+
+
 def run(cfg, paths, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     d = _collect(cfg, paths)
@@ -155,7 +161,7 @@ def run(cfg, paths, out_dir):
     # --- lateral + filter consistency ---
     lat_cam = robust_stats(d["cam_lateral"] - d["gt_lateral"])
     lat_radar = robust_stats(d["radar_lateral"] - d["gt_lateral"])
-    nis_c, nis_r = np.nanmean(d["nis_camera"]), np.nanmean(d["nis_radar"])
+    nis_c, nis_r = _mean_or_nan(d["nis_camera"]), _mean_or_nan(d["nis_radar"])
     report += [
         "", "## Lateral position and filter consistency", "",
         f"- lateral error camera: median {lat_cam[0]:+.2f} m, sigma {lat_cam[1]:.2f} m; "

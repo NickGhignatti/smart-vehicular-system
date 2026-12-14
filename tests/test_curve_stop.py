@@ -23,8 +23,7 @@ from svs.fusion.tracker import LeadTracker
 from svs.perception.lead_selector import LeadSelector
 from svs.perception.radar import RadarMeasurement, extract_radar_measurements, path_lateral
 from svs.pipeline import path_curvature
-from tests.synthetic import CAMERA, car_detection
-from tests.test_pipeline_and_data import make_meta
+from tests.synthetic import CAMERA, car_detection, make_meta
 
 DT = 0.05
 CFG = FusionConfig()
