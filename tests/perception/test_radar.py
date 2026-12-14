@@ -1,6 +1,6 @@
 """Unit tests for svs.perception.radar, on synthetic detections (no simulator needed).
 
-Run from the project root:  python -m pytest tests/test_radar.py
+Run from the project root:  python -m pytest tests/perception/test_radar.py
 (importing svs.perception.radar still imports `carla` through svs.sim.sensors, so the
 package must be installed, but no server is required).
 """

@@ -108,7 +108,7 @@ ground method.
 **Uncertainty σ — the key idea**: one pixel of error costs more and more meters with distance,
 roughly `σ ∝ d²`. Each camera measurement carries its own σ, and the Kalman filter uses it to
 decide how much to trust the camera. We *test* that σ is honest: the reported σ matches the real
-spread of the errors (`tests/test_camera_tracker.py`).
+spread of the errors (`tests/perception/test_camera_tracker.py`).
 
 ### 5.4 Why a 60° field of view (common question)
 A narrower FOV makes far cars bigger in the image → they are detected farther and measured more
@@ -199,7 +199,7 @@ on.
 
 **Consistency check (NIS)**: for each update, `NIS = innovationᵀ S⁻¹ innovation` (how surprising the
 measurement was, normalized by the expected uncertainty). If the noise models are right its mean is
-the number of measured values (camera 1, radar 2). Tested in `tests/test_kalman.py`.
+the number of measured values (camera 1, radar 2). Tested in `tests/fusion/test_kalman.py`.
 
 ## 9. Track management — "object persistence" — `svs/fusion/tracker.py`
 
@@ -309,7 +309,7 @@ and the ground truth take the **straightest branch** (`next_in_lane`), and insid
 stays on the branch chosen at its entry instead of the overlapping road `get_waypoint` returns
 (Town06: the ego used to turn right while the lead went straight). Scripted vehicles steer with
 **pure pursuit** and slow down before bends (lateral acceleration ≤ 2.5 m/s²); the old steering
-law cut corners onto the sidewalk (`tests/test_lane_keeping.py`: 1.2 m off-centre vs 0.5 m now).
+law cut corners onto the sidewalk (`tests/sim/test_lane_keeping.py`: 1.2 m off-centre vs 0.5 m now).
 
 ## 13. Record once, replay every mode — `svs/data/recording.py`
 

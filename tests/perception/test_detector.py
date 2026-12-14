@@ -3,8 +3,8 @@ import importlib.util
 import numpy as np
 import pytest
 
-from svs.perception.detector import (Detection, InstanceSegmentationDetector, YoloDetector, decode_instance_image,
-                                     iou, perturb_detections)
+from svs.perception.detector import (Detection, InstanceSegmentationDetector, ReplayDetector, YoloDetector,
+                                     decode_instance_image, iou, perturb_detections)
 
 
 def instance_image(height=60, width=80):
@@ -67,3 +67,19 @@ def test_yolo_without_ultralytics_gives_clear_error():
         pytest.skip("ultralytics is installed")
     with pytest.raises(ImportError, match="requirements-yolo.txt"):
         YoloDetector()
+
+
+def test_perturb_keeps_truncated_edges_on_the_border():
+    det = Detection((0.0, 100.0, 200.0, 360.0), 1.0, "car")     # cut on the left and bottom
+    rng = np.random.default_rng(0)
+    for _ in range(50):
+        (out,) = perturb_detections([det], 640, 360, noise_px=3.0, miss_rate=0.0, rng=rng)
+        assert out.box[0] == 0.0 and out.box[3] == 360.0
+        assert out.box[1] != 100.0
+
+
+def test_replay_detector_is_deterministic_per_seed():
+    dets = [Detection((100.0, 100.0, 200.0, 200.0), 1.0, "car")]
+    a = ReplayDetector(640, 360, 1.5, 0.1, np.random.default_rng(5))
+    b = ReplayDetector(640, 360, 1.5, 0.1, np.random.default_rng(5))
+    assert [a.detect({"detections": dets}) for _ in range(20)] == [b.detect({"detections": dets}) for _ in range(20)]

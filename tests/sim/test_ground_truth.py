@@ -1,6 +1,6 @@
 """Unit tests for svs.sim.ground_truth, on fake actors (no simulator needed).
 
-Run from the project root:  python -m pytest tests/test_ground_truth.py
+Run from the project root:  python -m pytest tests/sim/test_ground_truth.py
 """
 
 from types import SimpleNamespace

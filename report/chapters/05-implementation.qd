@@ -291,7 +291,7 @@ The ground truth is used only to measure the errors, never by the chain itself.
 The tests ([`tests`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/tests)) run without a simulator: camera geometry on synthetic scenes,
 the filter on simulated targets, the controller in closed loop, and the whole `run` command against a small fake CARLA.
 For example, this test checks that the warning does not blink when the TTC moves around the threshold
-([`tests/test_warning.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/tests/test_warning.py)).
+([`tests/decision/test_warning.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/tests/decision/test_warning.py)).
 
 ```python "A test of the warning." {#lst-test}
 def test_single_noisy_frame_does_not_warn():

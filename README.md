@@ -151,6 +151,6 @@ svs/
 config/                tuned JSON overrides (calibration.json, best.json)
 docs/                  HOW_IT_WORKS.md
 report/                Quarkdown report
-tests/                 offline tests (pytest), fake CARLA
+tests/                 offline tests (pytest), fake CARLA; folders mirror svs/
 outputs/               recordings, figures, videos (git-ignored)
 ```
