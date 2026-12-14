@@ -11,7 +11,7 @@ rate), the same one svs.perception.radar.extract_radar_measurements assumes.
 
 import numpy as np
 
-from svs.sim.sensors import ALTITUDE, AZIMUTH, DEPTH, VELOCITY
+from svs.perception.radar import ALTITUDE, AZIMUTH, DEPTH, VELOCITY
 
 
 class RadarDegrader:

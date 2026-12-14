@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from svs.sim.sensors import ALTITUDE, AZIMUTH, DEPTH, VELOCITY
+# column layout of the (N, 4) points built by radar_to_array()
+DEPTH, AZIMUTH, ALTITUDE, VELOCITY = range(4)
 
 # Default gating limits, in meters, in the sensor frame (the radar is mounted ~1 m above ground).
 MIN_RANGE_M = 1.0

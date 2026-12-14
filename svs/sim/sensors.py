@@ -8,9 +8,6 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
-# Column layout of radar_to_array().
-DEPTH, AZIMUTH, ALTITUDE, VELOCITY = range(4)
-
 
 def _set_attributes(bp, **attributes):
     for key, value in attributes.items():
