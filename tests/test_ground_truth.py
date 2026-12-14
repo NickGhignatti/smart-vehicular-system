@@ -1,10 +1,11 @@
 """Unit tests for svs.sim.ground_truth, on fake actors (no simulator needed).
 
-Run from the project root:  python -m unittest discover -s tests -v
+Run from the project root:  python -m pytest tests/test_ground_truth.py
 """
 
-import unittest
 from types import SimpleNamespace
+
+import pytest
 
 from svs.sim.ground_truth import lead_truth
 
@@ -31,22 +32,18 @@ def make_actor(location, forward, right, half_length_m=2.0):
     )
 
 
-class LeadTruthLateralTest(unittest.TestCase):
-    def test_lateral_is_positive_to_the_right_and_negative_to_the_left(self):
-        ego = make_actor((0, 0, 0), forward=(1, 0, 0), right=(0, 1, 0))
-        on_right = make_actor((20, 1.5, 0), forward=(1, 0, 0), right=(0, 1, 0))
-        on_left = make_actor((20, -1.5, 0), forward=(1, 0, 0), right=(0, 1, 0))
-        self.assertAlmostEqual(lead_truth(ego, on_right).lateral_m, 1.5)
-        self.assertAlmostEqual(lead_truth(ego, on_left).lateral_m, -1.5)
-
-    def test_lateral_follows_the_ego_heading(self):
-        # ego yawed 90 deg: forward is +y, right is -x (CARLA is left-handed)
-        ego = make_actor((0, 0, 0), forward=(0, 1, 0), right=(-1, 0, 0))
-        lead = make_actor((-1.5, 20, 0), forward=(0, 1, 0), right=(-1, 0, 0))
-        truth = lead_truth(ego, lead)
-        self.assertAlmostEqual(truth.lateral_m, 1.5)
-        self.assertAlmostEqual(truth.gap_m, 16.0)
+def test_lateral_is_positive_to_the_right_and_negative_to_the_left():
+    ego = make_actor((0, 0, 0), forward=(1, 0, 0), right=(0, 1, 0))
+    on_right = make_actor((20, 1.5, 0), forward=(1, 0, 0), right=(0, 1, 0))
+    on_left = make_actor((20, -1.5, 0), forward=(1, 0, 0), right=(0, 1, 0))
+    assert lead_truth(ego, on_right).lateral_m == pytest.approx(1.5, abs=1e-7)
+    assert lead_truth(ego, on_left).lateral_m == pytest.approx(-1.5, abs=1e-7)
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_lateral_follows_the_ego_heading():
+    # ego yawed 90 deg: forward is +y, right is -x (CARLA is left-handed)
+    ego = make_actor((0, 0, 0), forward=(0, 1, 0), right=(-1, 0, 0))
+    lead = make_actor((-1.5, 20, 0), forward=(0, 1, 0), right=(-1, 0, 0))
+    truth = lead_truth(ego, lead)
+    assert truth.lateral_m == pytest.approx(1.5, abs=1e-7)
+    assert truth.gap_m == pytest.approx(16.0, abs=1e-7)

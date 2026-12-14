@@ -9,26 +9,18 @@ import pytest
 from svs.calibration import fit_linear_sigma, robust_stats, sigma_scale, sign_agreement
 from svs.config import RadarPerceptionConfig, load_config, with_overrides
 from svs.control.speed import AccelToSpeed, SpeedController
-from svs.data.recording import FrameData, Recording, RecordingMeta
+from svs.data.recording import FrameData, Recording
 from svs.perception.detector import Detection, ReplayDetector, perturb_detections
 from svs.perception.radar import extract_radar_measurements
 from svs.perception.radar_noise import RadarDegrader
 from svs.pipeline import Pipeline, replay
 from svs.sim.ground_truth import LeadTruth
-from tests.synthetic import following_recording
+from tests.synthetic import following_recording, make_meta
 
 CFG = load_config()
 
 
 # --- recordings ---------------------------------------------------------------------------
-
-def make_meta(**kw):
-    base = dict(source="synthetic", scenario="test", seed=1, dt=0.05,
-                camera=dict(width=640, height=360, fov=60.0, pitch=-6.0, x=1.8, z=1.4),
-                camera_mount_height_m=1.4, camera_bumper_offset_m=0.6, radar_bumper_offset_m=0.4)
-    base.update(kw)
-    return RecordingMeta(**base)
-
 
 def test_recording_roundtrip(tmp_path):
     rec = Recording(make_meta(events=[[1.0, 2.0, "cut_in"]]))

@@ -39,12 +39,18 @@ def car_detection(camera, distance_m, lateral_m=0.0, noise_px=0.0, rng=None, **k
     return Detection(tuple(float(c) for c in box), 1.0, "car")
 
 
+def make_meta(**overrides):
+    """RecordingMeta for the project camera; any field can be overridden."""
+    fields = dict(source="synthetic", scenario="test", seed=1, dt=0.05,
+                  camera=dict(width=640, height=360, fov=60.0, pitch=-6.0, x=1.8, z=1.4),
+                  camera_mount_height_m=1.4, camera_bumper_offset_m=0.6, radar_bumper_offset_m=0.4)
+    fields.update(overrides)
+    return RecordingMeta(**fields)
+
+
 def following_recording(seconds=25.0, dt=0.05, ego_speed=5.0):
     """Ego following a lead whose gap swings between 10 and 20 m."""
-    recording = Recording(RecordingMeta(
-        source="carla", scenario="following", seed=1, dt=dt,
-        camera=dict(width=640, height=360, fov=60.0, pitch=-6.0, x=1.8, z=1.4),
-        camera_mount_height_m=1.4, camera_bumper_offset_m=0.6, radar_bumper_offset_m=0.4))
+    recording = Recording(make_meta(source="carla", scenario="following", dt=dt))
     for i in range(int(seconds / dt)):
         t = i * dt
         gap, rate = 15.0 + 5.0 * np.sin(0.4 * t), 2.0 * np.cos(0.4 * t)
