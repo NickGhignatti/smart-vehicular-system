@@ -4,10 +4,9 @@ import itertools
 
 import numpy as np
 
-from svs.data.recording import FrameData, Recording, RecordingMeta
+from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta, time_to_collision
 from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.detector import Detection
-from svs.sim.ground_truth import LeadTruth, time_to_collision
 
 # The project camera: 640x360, FOV 60, Lab4 mount (1.4 m high, pitch -6).
 CAMERA = PinholeCamera(width=640, height=360, fov_deg=60.0, mount_height_m=1.4, pitch_deg=-6.0)

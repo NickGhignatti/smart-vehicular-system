@@ -17,9 +17,8 @@ import matplotlib.pyplot as plt
 
 from svs.apps.evaluate import write_csv
 from svs.config import load_config
-from svs.data.recording import FrameData, Recording, RecordingMeta
+from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta, time_to_collision
 from svs import driving_metrics as metrics
-from svs.sim.ground_truth import LeadTruth, time_to_collision
 
 FT_TO_M = 0.3048
 DT_S = 0.1                       # NGSIM frame rate

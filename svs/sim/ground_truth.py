@@ -1,7 +1,8 @@
 """Ground-truth gap, lateral offset, range-rate and TTC from the simulator state, used for evaluation only."""
 
 import math
-from dataclasses import dataclass
+
+from svs.data.recording import LeadTruth, time_to_collision
 
 
 def _dot(a, b):
@@ -11,23 +12,6 @@ def _dot(a, b):
 def speed_mps(actor):
     v = actor.get_velocity()
     return math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
-
-
-def time_to_collision(gap_m, range_rate_mps, min_closing_mps=0.1):
-    """TTC = gap / closing speed while closing (negative range-rate), otherwise infinite."""
-    if range_rate_mps < -min_closing_mps:
-        return gap_m / -range_rate_mps
-    return math.inf
-
-
-@dataclass(frozen=True)
-class LeadTruth:
-    gap_m: float           # bumper-to-bumper distance along the ego heading
-    lateral_m: float       # lateral distance from the ego and its lead
-    range_rate_mps: float  # d(gap)/dt: negative = closing in, positive = opening
-    ego_speed_mps: float
-    lead_speed_mps: float
-    ttc_s: float
 
 
 def lead_truth(ego, lead):

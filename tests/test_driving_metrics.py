@@ -6,9 +6,8 @@ import numpy as np
 import pytest
 
 from svs.config import load_config
-from svs.data.recording import FrameData, Recording, RecordingMeta
+from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta, time_to_collision
 from svs.driving_metrics import driving_metrics
-from svs.sim.ground_truth import LeadTruth, time_to_collision
 
 CFG = load_config()
 DT = 0.05
