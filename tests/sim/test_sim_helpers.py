@@ -7,7 +7,8 @@ import carla
 import pytest
 
 from svs.apps.common import bumper_offset
-from svs.sim.ground_truth import lead_truth, nearest_lead_truth, time_to_collision
+from svs.data.recording import time_to_collision
+from svs.sim.ground_truth import lead_truth, nearest_lead_truth
 from svs.sim.sensors import SensorSync, radar_to_array
 
 

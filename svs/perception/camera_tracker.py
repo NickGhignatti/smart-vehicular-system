@@ -19,7 +19,7 @@ class CameraMeasurement:
     box: tuple
     label: str
     score: float
-    gap_m: float          # bumper-to-bumper, like svs.sim.ground_truth.LeadTruth.gap_m
+    gap_m: float          # bumper-to-bumper, like svs.data.recording.LeadTruth.gap_m
     sigma_m: float        # 1-sigma uncertainty of gap_m, used as Kalman measurement noise
     azimuth_rad: float    # bearing of the box center, for association with the radar
     lateral_m: float      # lateral position of the box center, positive right (same as radar y)

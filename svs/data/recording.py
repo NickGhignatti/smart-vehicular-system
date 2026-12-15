@@ -25,9 +25,25 @@ from typing import Optional
 import numpy as np
 
 from svs.perception.detector import Detection
-from svs.sim.ground_truth import LeadTruth, time_to_collision
 
 NAN_POSE = (math.nan, math.nan, math.nan)
+
+
+def time_to_collision(gap_m, range_rate_mps, min_closing_mps=0.1):
+    """TTC = gap / closing speed while closing (negative range-rate), otherwise infinite."""
+    if range_rate_mps < -min_closing_mps:
+        return gap_m / -range_rate_mps
+    return math.inf
+
+
+@dataclass(frozen=True)
+class LeadTruth:
+    gap_m: float           # bumper-to-bumper distance along the ego heading
+    lateral_m: float       # lateral distance from the ego and its lead
+    range_rate_mps: float  # d(gap)/dt: negative = closing in, positive = opening
+    ego_speed_mps: float
+    lead_speed_mps: float
+    ttc_s: float
 
 
 @dataclass
