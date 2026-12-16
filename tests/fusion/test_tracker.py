@@ -6,7 +6,7 @@ import pytest
 
 from svs.config import FusionConfig, RadarPerceptionConfig
 from svs.fusion.measurements import GapMeasurement, from_camera, from_radar
-from svs.fusion.tracker import LeadTracker, RawEstimator, make_estimator
+from svs.fusion.tracker import Estimator, LeadTracker, RawEstimator, make_estimator
 from svs.perception.camera_tracker import CameraMeasurement
 from svs.perception.radar import RadarMeasurement
 
@@ -155,6 +155,12 @@ def test_raw_radar_passes_measurement_through():
 
 def test_raw_has_no_prediction():
     assert make_estimator("camera_raw", CFG).predicted_gap(DT) is None
+
+
+def test_estimators_share_the_base_class():
+    with pytest.raises(TypeError):
+        Estimator()
+    assert issubclass(LeadTracker, Estimator) and issubclass(RawEstimator, Estimator)
 
 
 def test_invalid_mode():

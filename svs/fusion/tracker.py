@@ -29,6 +29,7 @@ closing speed through the lead (at contact both sensors lose it): the gap stops 
 the closing speed is zeroed.
 """
 
+from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
@@ -74,7 +75,20 @@ def _model(m):
     return np.array([m.gap_m]), H_CAMERA, np.array([[m.sigma_gap_m ** 2]])
 
 
-class LeadTracker:
+class Estimator(ABC):
+    """What the pipeline needs from any lead estimator: one estimate per frame, and a guess of
+    the next gap. Both implementations share it, so the pipeline never checks what it holds."""
+
+    @abstractmethod
+    def step(self, dt, camera=None, radar=None, ego_accel=0.0):
+        """Take this frame's GapMeasurements (None when a sensor has nothing); return a TrackEstimate."""
+
+    @abstractmethod
+    def predicted_gap(self, dt):
+        """Gap expected `dt` seconds ahead, or None when the estimator cannot predict."""
+
+
+class LeadTracker(Estimator):
     def __init__(self, cfg, mode="fused"):
         if mode not in ("camera", "radar", "fused"):
             raise ValueError(f"LeadTracker mode must be camera, radar or fused, not {mode!r}")
@@ -299,7 +313,7 @@ class LeadTracker:
         )
 
 
-class RawEstimator:
+class RawEstimator(Estimator):
     """Baseline without a filter: the latest measurement as is.
 
     camera_raw infers the closing speed by differencing two consecutive camera gaps, which
@@ -335,7 +349,7 @@ class RawEstimator:
                              sigma_rate_mps=m.sigma_rate_mps, updated_by=(m.source,))
 
 
-def make_estimator(mode, cfg):
+def make_estimator(mode, cfg) -> Estimator:
     if mode == "camera_raw":
         return RawEstimator("camera")
     if mode == "radar_raw":
