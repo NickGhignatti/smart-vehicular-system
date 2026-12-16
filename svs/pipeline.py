@@ -91,7 +91,7 @@ class Pipeline:
         cut_in = self.cut_in.update(dt, self.camera_tracker.detections, self.camera_tracker.lead,
                                     frame.ego_speed_mps, frame.ego_yaw_rate_rps)
         points = self.radar_degrader.apply(frame.radar_points, frame.ego_speed_mps, dt)
-        clusters = radar_clusters(points, curvature=curvature) if len(points) else []
+        clusters = radar_clusters(points, curvature=curvature)
         radar, radar_gap = self._associate_radar(clusters, dt)
         camera_gap = from_camera(camera, cfg.fusion.camera_sigma_scale)
 
@@ -101,7 +101,7 @@ class Pipeline:
         estimate = self.estimator.step(dt, camera=camera_gap, radar=radar_gap, ego_accel=ego_accel)
         warning = self.warning.step(dt, estimate, frame.ego_speed_mps)
         neighbours = [m for m in adjacent_lane_objects(points, curvature=curvature)
-                      if vehicle_like(m, cfg.radar_perception)] if len(points) else []
+                      if vehicle_like(m, cfg.radar_perception)]
         command = self.controller.step(dt, estimate, frame.ego_speed_mps, neighbours, cut_in)
         return StepResult(frame.timestamp, camera, radar, camera_gap, radar_gap, estimate, warning, command,
                           self.camera_tracker.detections, curvature, cut_in)
@@ -117,7 +117,7 @@ class Pipeline:
         if not clusters:
             return None, None
         nearest = (clusters[0], self._radar_gap(clusters[0]))
-        predicted = getattr(self.estimator, "predicted_gap", lambda dt: None)(dt)
+        predicted = self.estimator.predicted_gap(dt)
         if predicted is None or len(clusters) == 1 or (nearest[1] is not None and nearest[1].vehicle_like):
             return nearest
         for m in clusters[1:]:
