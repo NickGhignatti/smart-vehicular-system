@@ -3,6 +3,7 @@ import importlib.util
 import numpy as np
 import pytest
 
+from svs.config import CameraPerceptionConfig
 from svs.perception.detector import (Detection, InstanceSegmentationDetector, ReplayDetector, YoloDetector,
                                      decode_instance_image, iou, perturb_detections)
 
@@ -66,7 +67,7 @@ def test_yolo_without_ultralytics_gives_clear_error():
     if importlib.util.find_spec("ultralytics") is not None:
         pytest.skip("ultralytics is installed")
     with pytest.raises(ImportError, match="requirements-yolo.txt"):
-        YoloDetector()
+        YoloDetector(CameraPerceptionConfig())
 
 
 def test_perturb_keeps_truncated_edges_on_the_border():
