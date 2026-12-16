@@ -248,9 +248,10 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                         fwd, right = ego_tf.get_forward_vector(), ego_tf.get_right_vector()
                         dx, dy = ctf.location.x - ego_tf.location.x, ctf.location.y - ego_tf.location.y
                         cwp = cutter.lane.lane_waypoint()
+                        cwp_lane_id = cwp.lane_id if cwp is not None else None
                         log.debug("cut_in car: %+.1f m ahead, %+.1f m right of the ego, %.1f km/h, lane %s -> %s",
                                   dx * fwd.x + dy * fwd.y, dx * right.x + dy * right.y, speed_mps(cutter.actor) * 3.6,
-                                  getattr(cwp, "lane_id", None), cutter.lane.lane_id)
+                                  cwp_lane_id, cutter.lane.lane_id)
                     e = result.estimate
                     log.info("t=%5.1f ego %4.1f km/h | truth gap %s | %s gap %s TTC %s%s%s", t, ego_v * 3.6,
                              f"{truth.gap_m:5.1f}" if truth else "  -- ", mode,
