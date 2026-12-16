@@ -130,10 +130,11 @@ def main(argv=None):
             from svs.apps import tune
             tune.run(cfg, _recordings(args.recordings), args.out or out / "tuning", quick=args.quick)
     except RuntimeError as err:
+        if args.command != "run":
+            raise
         # carla raises RuntimeError for timeouts / unreachable server.
-        log.error("%s", err)
-        if args.command == "run":
-            log.error("Is the simulator running and reachable at %s:%d? Check .env.", cfg.carla.host, cfg.carla.port)
+        log.error("%s", err, exc_info=args.verbose)
+        log.error("Is the simulator running and reachable at %s:%d? Check .env.", cfg.carla.host, cfg.carla.port)
         return 1
     return 0
 
