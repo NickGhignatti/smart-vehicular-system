@@ -153,6 +153,10 @@ def test_raw_radar_passes_measurement_through():
     assert not make_estimator("radar_raw", CFG).step(DT).valid
 
 
+def test_raw_has_no_prediction():
+    assert make_estimator("camera_raw", CFG).predicted_gap(DT) is None
+
+
 def test_invalid_mode():
     with pytest.raises(ValueError):
         LeadTracker(CFG, "lidar")

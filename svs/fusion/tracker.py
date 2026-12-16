@@ -312,6 +312,10 @@ class RawEstimator:
         self.source = source
         self._previous = None   # (gap, seconds since)
 
+    def predicted_gap(self, dt):
+        """Always None: with no motion model there is nothing to predict."""
+        return None
+
     def step(self, dt, camera=None, radar=None, ego_accel=0.0):
         m = camera if self.source == "camera" else radar
         if m is None:
