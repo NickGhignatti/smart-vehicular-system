@@ -119,13 +119,14 @@ class YoloDetector:
     # COCO class ids.
     CLASSES = {2: "car", 5: "bus", 7: "truck"}
 
-    def __init__(self, model="yolov8n.pt", confidence=0.4):
+    def __init__(self, cfg):
+        """cfg: CameraPerceptionConfig (yolo_model, yolo_confidence)."""
         try:
             from ultralytics import YOLO
         except ImportError as err:
             raise ImportError("YOLO detector needs: pip install -r requirements-yolo.txt") from err
-        self.model = YOLO(model)
-        self.confidence = confidence
+        self.model = YOLO(cfg.yolo_model)
+        self.confidence = cfg.yolo_confidence
 
     def detect(self, images):
         result = self.model(images["rgb"], conf=self.confidence, classes=list(self.CLASSES), verbose=False)[0]

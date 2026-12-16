@@ -7,6 +7,7 @@ Offline commands (no simulator):
   evaluate    replay recordings in every mode: metrics table + report figures
   calibrate   sensor bias / noise from recordings -> suggested config values
   tune        grid search of fusion / warning parameters on recordings
+  human-baseline  score real human drivers (NGSIM) with the same metrics, against our recordings
 
 Any config value can be changed without editing code:
   --set fusion.sigma_accel_mps2=2.0 --set warning.ttc_on_s=2.2
@@ -20,7 +21,7 @@ import logging
 import sys
 from pathlib import Path
 
-from svs.config import load_config, load_overrides_file, with_overrides
+from svs.config import DETECTORS, load_config, load_overrides_file, with_overrides
 from svs.fusion.tracker import MODES
 from svs.scenarios import SCENARIOS
 
@@ -59,7 +60,7 @@ def build_parser():
     run.add_argument("--seed", type=int, default=None, help="scenario seed (default: SEED from .env)")
     run.add_argument("--seconds", type=float, default=90.0, help="simulated duration")
     run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by the controller")
-    run.add_argument("--detector", choices=("instance", "yolo"), help="override CameraPerceptionConfig.detector")
+    run.add_argument("--detector", choices=DETECTORS, help="override CameraPerceptionConfig.detector")
     run.add_argument("--weather", default="ClearNoon", help="carla.WeatherParameters preset (Lab2), e.g. HardRainNoon")
     run.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
     run.add_argument("--video", action="store_true", help="also save the HUD video (demo deliverable)")
@@ -78,6 +79,11 @@ def build_parser():
     tune.add_argument("recordings", nargs="+", help="the TUNING set (keep separate test recordings!)")
     tune.add_argument("--out", type=Path, help="default: OUTPUT_DIR/tuning")
     tune.add_argument("--quick", action="store_true", help="smaller grid")
+
+    human = sub.add_parser("human-baseline", help="score real human drivers (NGSIM) against our recordings")
+    human.add_argument("recordings", help="our recordings: a .npz file, a directory or a glob")
+    human.add_argument("ngsim_csv", nargs="+", help="NGSIM trajectory csv files")
+    human.add_argument("--out", type=Path, help="default: OUTPUT_DIR/human")
     return parser
 
 
@@ -99,7 +105,10 @@ def build_config(args):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    cfg = build_config(args)
+    try:
+        cfg = build_config(args)
+    except ValueError as err:
+        raise SystemExit(f"error: {err}")
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else cfg.log_level,
@@ -129,11 +138,15 @@ def main(argv=None):
         elif args.command == "tune":
             from svs.apps import tune
             tune.run(cfg, _recordings(args.recordings), args.out or out / "tuning", quick=args.quick)
+        elif args.command == "human-baseline":
+            from svs.apps import human_baseline
+            human_baseline.run(cfg, args.ngsim_csv, _recordings([args.recordings]), args.out or out / "human")
     except RuntimeError as err:
+        if args.command != "run":
+            raise
         # carla raises RuntimeError for timeouts / unreachable server.
-        log.error("%s", err)
-        if args.command == "run":
-            log.error("Is the simulator running and reachable at %s:%d? Check .env.", cfg.carla.host, cfg.carla.port)
+        log.error("%s", err, exc_info=args.verbose)
+        log.error("Is the simulator running and reachable at %s:%d? Check .env.", cfg.carla.host, cfg.carla.port)
         return 1
     return 0
 

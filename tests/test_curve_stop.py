@@ -14,7 +14,7 @@ import math
 import numpy as np
 import pytest
 
-from svs.config import FusionConfig, RadarPerceptionConfig, load_config, with_overrides
+from svs.config import CameraPerceptionConfig, FusionConfig, RadarPerceptionConfig, load_config, with_overrides
 from svs.data.recording import FrameData, Recording
 from svs.decision.warning import ForwardCollisionWarning
 from svs.config import WarningConfig
@@ -189,8 +189,8 @@ def test_curved_corridor_radar_keeps_the_lead_and_drops_the_rail_ahead():
 def test_curved_corridor_camera_selects_the_lead_on_the_bend():
     k = 1 / 25
     lead = car_detection(CAMERA, 15.0, lateral_m=float(path_lateral(15.0, k)))
-    assert LeadSelector(CAMERA).update([lead]) is None
-    assert LeadSelector(CAMERA).update([lead], curvature=k) == lead
+    assert LeadSelector(CAMERA, CameraPerceptionConfig()).update([lead]) is None
+    assert LeadSelector(CAMERA, CameraPerceptionConfig()).update([lead], curvature=k) == lead
 
 
 def test_vehicle_like_radar_measurement():
@@ -199,9 +199,10 @@ def test_vehicle_like_radar_measurement():
     rail = RadarMeasurement(15.0, -8.0, 0.0, n_points=20, top_m=-0.2)
     ghost = RadarMeasurement(15.0, -8.0, 0.0, n_points=3, top_m=-0.1)
     touching = RadarMeasurement(0.9, -1.0, 0.0, n_points=20, top_m=0.06)   # FOV reaches 0.08 m up there
-    assert vehicle_like(car, cfg) and vehicle_like(touching, cfg)
-    assert not vehicle_like(rail, cfg) and not vehicle_like(ghost, cfg)
-    assert not vehicle_like(RadarMeasurement(15.0, -8.0, 0.0, 20), cfg)     # height unknown
+    assert vehicle_like(car, cfg, 10.0) and vehicle_like(touching, cfg, 10.0)
+    assert not vehicle_like(rail, cfg, 10.0) and not vehicle_like(ghost, cfg, 10.0)
+    assert not vehicle_like(RadarMeasurement(15.0, -8.0, 0.0, 20), cfg, 10.0)     # height unknown
+    assert not vehicle_like(touching, cfg, 20.0)    # wider FOV sees higher, so the same top is too low
 
 
 # --- recordings ------------------------------------------------------------------------------------

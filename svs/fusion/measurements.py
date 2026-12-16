@@ -32,7 +32,7 @@ def from_camera(m, sigma_scale=1.0):
     return GapMeasurement("camera", m.gap_m, m.sigma_m * sigma_scale, m.lateral_m)
 
 
-def from_radar(m, bumper_offset_m, cfg, sigma_scale=1.0):
+def from_radar(m, bumper_offset_m, cfg, vertical_fov_deg, sigma_scale=1.0):
     """RadarMeasurement -> GapMeasurement.
 
     bumper_offset_m: how far the ego front bumper is ahead of the radar.
@@ -48,17 +48,17 @@ def from_radar(m, bumper_offset_m, cfg, sigma_scale=1.0):
         lateral_m=m.lateral_m,
         rate_mps=m.range_rate_mps,
         sigma_rate_mps=cfg.sigma_rate_mps * sigma_scale,
-        vehicle_like=vehicle_like(m, cfg),
+        vehicle_like=vehicle_like(m, cfg, vertical_fov_deg),
     )
 
 
-def vehicle_like(m, cfg):
+def vehicle_like(m, cfg, vertical_fov_deg):
     """RadarMeasurement that looks like a vehicle: enough points, some above the radar mount.
 
     The height needed is capped by what the radar can see at that range (half of its upper
     field of view), so a lead a metre ahead still counts; it stays > 0, so returns that are
     all below the mount (guardrail, road, manhole, ghost) never do.
     """
-    visible = m.range_m * math.tan(math.radians(cfg.vertical_fov_deg / 2))
+    visible = m.range_m * math.tan(math.radians(vertical_fov_deg / 2))
     need = min(cfg.vehicle_min_top_m, 0.5 * visible)
     return bool(m.n_points >= cfg.vehicle_min_points and m.top_m >= need)

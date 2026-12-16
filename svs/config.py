@@ -52,6 +52,9 @@ class CameraConfig:
     pitch: float = -6.0
 
 
+DETECTORS = ("instance", "yolo")
+
+
 @dataclass(frozen=True)
 class CameraPerceptionConfig:
     # "instance": CARLA instance-segmentation camera (+ synthetic noise); "yolo": optional real detector.
@@ -60,6 +63,9 @@ class CameraPerceptionConfig:
     lane_half_width_m: float = 1.8
     lane_margin_m: float = 0.5
     max_misses: int = 5
+    lead_min_iou: float = 0.3          # overlap with last frame's lead that still counts as the same car
+    car_length_m: float = 4.5          # the far corner of a car's flank is this far behind its rear face
+    intrusion_m: float = 0.5           # a flank must be this far into our lane to count as in it
     # Distance estimation.
     car_width_m: float = 1.85
     sigma_car_width_m: float = 0.15
@@ -91,6 +97,10 @@ class CameraPerceptionConfig:
     cut_in_hold_s: float = 3.0         # wait this long once triggered (the fused estimate needs ~1 s to switch)
     cut_in_smoothing: float = 0.3
     cut_in_min_iou: float = 0.3
+
+    def __post_init__(self):
+        if self.detector not in DETECTORS:
+            raise ValueError(f"camera_perception.detector must be one of {DETECTORS}; got {self.detector!r}")
 
 
 @dataclass(frozen=True)
@@ -138,7 +148,6 @@ class RadarPerceptionConfig:
     # TUNE: on the real lead the target top is above 0.1 m beyond ~3 m.
     vehicle_min_points: int = 4
     vehicle_min_top_m: float = 0.1
-    vertical_fov_deg: float = 10.0     # same as RadarConfig.vertical_fov
 
 
 @dataclass(frozen=True)
@@ -262,23 +271,37 @@ def load_config():
     return AppConfig()
 
 
-def with_overrides(cfg, overrides):
-    """Return cfg with "section.field" -> value overrides applied (strings are cast to the field type).
+_BOOLEAN_WORDS = {"1": True, "true": True, "yes": True, "on": True, "0": False, "false": False, "no": False, "off": False}
+_ACCEPTED_TYPES = {bool: (bool,), int: (int,), float: (int, float), str: (str,)}
 
-    Example: {"fusion.sigma_accel_mps2": "2.0", "warning.ttc_on_s": 2.2}
+
+def _cast(key, value, current):
+    """Value converted to the type of the field it replaces; ValueError names the key and the type."""
+    kind = type(current)
+    try:
+        if isinstance(value, str) and kind is not str:
+            return _BOOLEAN_WORDS[value.strip().lower()] if kind is bool else kind(value)
+        # bool is an int in Python: True must not pass for a number
+        if isinstance(value, _ACCEPTED_TYPES[kind]) and (kind is bool or not isinstance(value, bool)):
+            return kind(value)
+    except (KeyError, ValueError):
+        pass
+    raise ValueError(f"{key}: expected {kind.__name__}, got {value!r}")
+
+
+def with_overrides(cfg, overrides):
+    """Return cfg with "section.field" -> value overrides applied.
+
+    Strings are parsed and other values type-checked against the field; a wrong key or value raises
+    ValueError naming the key. Example: {"fusion.sigma_accel_mps2": "2.0", "warning.ttc_on_s": 2.2}
     Used by `--set` / `--config-file` on the command line and by the tuning tools.
     """
     sections = {}
     for key, value in overrides.items():
         section, _, name = key.partition(".")
         if not name or not hasattr(cfg, section) or not hasattr(getattr(cfg, section), name):
-            raise KeyError(f"Unknown config key {key!r} (expected section.field, e.g. fusion.sigma_accel_mps2)")
-        current = getattr(getattr(cfg, section), name)
-        if isinstance(value, str) and not isinstance(current, str):
-            if isinstance(current, bool):
-                value = value.strip().lower() in ("1", "true", "yes", "on")
-            else:
-                value = type(current)(value)
+            raise ValueError(f"Unknown config key {key!r} (expected section.field, e.g. fusion.sigma_accel_mps2)")
+        value = _cast(key, value, getattr(getattr(cfg, section), name))
         sections.setdefault(section, {})[name] = value
     for section, values in sections.items():
         cfg = dataclasses.replace(cfg, **{section: dataclasses.replace(getattr(cfg, section), **values)})

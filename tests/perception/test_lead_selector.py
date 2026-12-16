@@ -1,10 +1,13 @@
+import dataclasses
+
+from svs.config import CameraPerceptionConfig
 from svs.perception.detector import Detection
 from svs.perception.lead_selector import LeadSelector
 from tests.synthetic import CAMERA, car_detection
 
 
-def selector(**kwargs):
-    return LeadSelector(CAMERA, **kwargs)
+def selector(**config_overrides):
+    return LeadSelector(CAMERA, dataclasses.replace(CameraPerceptionConfig(), **config_overrides))
 
 
 def test_picks_nearest_car_in_our_lane():
@@ -56,3 +59,9 @@ def test_a_car_squeezing_in_takes_over_once_its_flank_is_in_our_lane():
     beside = car_detection(CAMERA, 5.0, lateral_m=3.5)           # just queuing in its own lane
     assert selector().update([lead, beside]) == lead
     assert selector().update([lead, squeezing]) == squeezing
+
+
+def test_the_squeeze_in_distance_comes_from_the_config():
+    squeezing = car_detection(CAMERA, 5.0, lateral_m=2.1)        # flank 1.2 m from our path
+    assert selector(intrusion_m=0.5).update([squeezing]) == squeezing
+    assert selector(intrusion_m=1.0).update([squeezing]) is None
