@@ -52,6 +52,9 @@ class CameraConfig:
     pitch: float = -6.0
 
 
+DETECTORS = ("instance", "yolo")   # valid CameraPerceptionConfig.detector values
+
+
 @dataclass(frozen=True)
 class CameraPerceptionConfig:
     # "instance": CARLA instance-segmentation camera (+ synthetic noise); "yolo": optional real detector.
@@ -91,6 +94,11 @@ class CameraPerceptionConfig:
     cut_in_hold_s: float = 3.0         # wait this long once triggered (the fused estimate needs ~1 s to switch)
     cut_in_smoothing: float = 0.3
     cut_in_min_iou: float = 0.3
+
+    def __post_init__(self):
+        if self.detector not in DETECTORS:
+            valid = ", ".join(repr(v) for v in DETECTORS)
+            raise ValueError(f"camera_perception.detector must be one of {valid}; got {self.detector!r}")
 
 
 @dataclass(frozen=True)
