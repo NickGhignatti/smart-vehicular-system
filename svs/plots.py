@@ -55,7 +55,7 @@ def _shade_events(ax, events, label=False, span=100.0):
             last_label_end = start + 0.11 * span
 
 
-def plot_run(recording, series_by_mode, path, ttc_on_s=2.5, label_ttc_s=2.5, title=None, filtered=("camera", "radar", "fused")):
+def plot_run(recording, series_by_mode, path, ttc_on_s, label_ttc_s, title=None, filtered=("camera", "radar", "fused")):
     """Timeline of one recording: gap, closing speed, TTC and the warning of every mode."""
     first = next(iter(series_by_mode.values()))
     t = first["t"]
