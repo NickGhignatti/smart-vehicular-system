@@ -1,11 +1,11 @@
 """The whole per-frame processing chain, shared by live CARLA runs and offline replays.
 
-    clean boxes --noise/misses--> FrontCameraTracker --> CameraMeasurement --+
-                                                                             +--> estimator (KF / raw)
-    radar points --degradation--> extract_radar_measurements -> RadarMeasurement-+         |
-                                                                                   TrackEstimate
-                                                                                   |          |
-                                                               ForwardCollisionWarning   GapController
+Per frame:
+1. camera: clean boxes + noise -> lead box -> CameraMeasurement (gap, sigma); CutInWatch watches the other boxes;
+2. radar: points + degradation -> objects in the corridor (radar_clusters) -> the one to measure;
+3. estimator (Kalman filter or raw baseline) -> TrackEstimate;
+4. ForwardCollisionWarning reads the estimate; GapController reads the estimate, the cars in the
+   neighbouring lanes (adjacent_lane_objects) and the cut-in flag.
 
 Both sensors select the lead inside a lane corridor bent along the ego's predicted path
 (curvature = yaw rate / speed, see path_curvature), so a lead in a curve is not lost.

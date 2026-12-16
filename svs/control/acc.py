@@ -1,28 +1,29 @@
 """Stop-and-go traffic controller: few, gentle pedal changes (comfort, consumption).
 
-With a confirmed lead (closing = how fast the gap shrinks, room = gap - standstill_gap):
-    wait    stopped and room < start_gap: hold the brake (the lead must move off first)
-    drive   towards speed_cap(room): the fastest speed from which releasing the throttle still stops
-            within room if the lead stopped now (cruise_speed in a queue, up to max_speed with room)
-    coast   once the rolling distance coast_distance(v_ego) + pedal lag reaches room (as if the lead
-            stopped now), the throttle is released and the car rolls to a stop about at
-            standstill_gap; at speed the release is eased (partial throttle) so it never slows down
-            harder than coast_decel. If the lead keeps going the room opens again and it drives on.
-            The brake is (almost) never used.
-    brake   only if closing^2 / 2 room exceeds what releasing gives (e.g. the lead stops abruptly)
-Without a lead: creep towards cruise_speed.
-Cut-in (svs.perception.cut_in): a car beside us is coming into our lane while we are slow: stop at
-coast_decel and hold until it is our lead ("let it in"), then follow it as usual.
+Each frame it picks one action, returned in ControlCommand.reason. The first rule that applies wins
+(room = gap - standstill_gap, closing = how fast the gap shrinks):
+    hold       stopped with room < start_gap (the lead must move off first), or stopped and not asked to move
+    emergency  TTC below emergency_ttc_s: brake up to emergency_decel, without the jerk limit
+    yield      a car beside us is coming into our lane (svs.perception.cut_in) while we are slow: slow down
+               at coast_decel and hold until it is our lead, then follow it as usual
+    brake      closing^2 / 2 room is more than releasing the throttle gives (e.g. the lead stops abruptly)
+    coast      the rolling distance coast_distance(v_ego) + pedal lag reaches room (as if the lead stopped
+               now): release the throttle and roll to a stop about standstill_gap behind it. At speed the
+               release is eased (partial throttle), so it never slows down harder than coast_decel.
+               If the lead keeps going the room opens again and the car drives on.
+    cruise     otherwise: drive towards speed_cap(room), the fastest speed from which releasing the
+               throttle still stops within room (cruise_speed in a queue, up to max_speed with room);
+               without a lead, creep at cruise_speed
+The brake is (almost) never used outside hold, brake and emergency.
+
 Neighbouring lanes: we do not sweep past a slow or stopped lane, where someone may pull out in
 front of us. For each car there the cap eases (at most 0.8 coast_decel) down to its speed +
 neighbour_margin (never below cruise_speed), reached when it is neighbour_ahead m ahead, and stays
 there until we have passed it by neighbour_behind m. Seen by the front radar from ~10 m ahead,
 then dead-reckoned.
 
-limited to [-comfort_decel, max_accel] and by a jerk limit, so the slow-down is gentle.
-Only when TTC drops below emergency_ttc_s may it brake harder (up to emergency_decel),
-without the jerk limit. The acceleration is turned into throttle / brake with a simple
-linear map (Lab3 cruise control did the same with fixed steps).
+The acceleration is limited to [-comfort_decel, max_accel] and by a jerk limit, so the slow-down is
+gentle; only emergency may brake harder. It is turned into throttle / brake with a linear map.
 """
 
 import math

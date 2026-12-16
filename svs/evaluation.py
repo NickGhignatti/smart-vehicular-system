@@ -15,9 +15,9 @@ Warning metrics, event based:
 - latency = warning start - episode start for detected episodes (negative = early).
 
 Contacts: the number of collisions of the ego with the lead in the recording (collision
-sensor, or ground-truth gap <= CONTACT_GAP_M for recordings without one). In warn runs they
-come from the scripted driver, not from the pipeline, and are the same for every mode; a
-critical episode that ends in a contact is the one a missed warning costs most.
+sensor, or ground-truth gap <= CONTACT_GAP_M for recordings without one). A replay keeps the ego
+motion of the recorded run, so contacts are the same for every mode; a critical episode that ends
+in a contact is the one a missed warning costs most.
 """
 
 import math
