@@ -41,7 +41,7 @@ def project(x, y, step=0.05):
 
 
 class CurveWaypoint:
-    lane_id, road_id, lane_width = -1, 1, 3.5
+    lane_id, road_id, lane_width, is_junction = -1, 1, 3.5, False
     lane_type = carla.LaneType.Driving
 
     def __init__(self, s):
@@ -178,6 +178,7 @@ def test_lane_waypoint_stays_on_the_straight_branch_inside_a_junction():
     carla_map = NS(get_waypoint=lambda loc, **kw: turning if loc.x >= 10.0 else straight(loc.x))
     keeper = LaneKeeper.__new__(LaneKeeper)
     keeper.map, keeper.vehicle, keeper.lane_id, keeper._entry = carla_map, NS(get_location=lambda: car.location), -3, None
+    keeper.follow = None
     assert keeper.lane_waypoint().transform.location.x == 5.0
     car.location = carla.Location(x=20.0, y=0.0)
     got = keeper.lane_waypoint()
