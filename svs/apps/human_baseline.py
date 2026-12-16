@@ -2,12 +2,10 @@
 
 Every car-following window of a human follower becomes a Recording (the follower is the "ego",
 its leader the "lead"), so comfort, safety and energy use the same code and definitions.
-Usage: python -m svs.apps.human_baseline OUTPUT_DIR OUR_RECORDINGS_DIR NGSIM_CSV [NGSIM_CSV ...]
+Usage: python -m svs human-baseline OUR_RECORDINGS NGSIM_CSV [NGSIM_CSV ...] [--out DIR]
 """
 
 import csv
-import sys
-from pathlib import Path
 
 import matplotlib
 import numpy as np
@@ -16,7 +14,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from svs.apps.evaluate import write_csv
-from svs.config import load_config
 from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta, time_to_collision
 from svs import driving_metrics as metrics
 
@@ -131,24 +128,17 @@ def plot_comparison(human, ours, path):
     plt.close(fig)
 
 
-def our_rows(recordings_dir, cfg):
-    return [{"recording": path.stem, **metrics.driving_metrics(Recording.load(path), cfg)}
-            for path in sorted(Path(recordings_dir).glob("*.npz"))]
+def our_rows(paths, cfg):
+    return [{"recording": path.stem, **metrics.driving_metrics(Recording.load(path), cfg)} for path in paths]
 
 
-def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
-    if len(argv) < 3:
-        raise SystemExit(__doc__)
-    out_dir, recordings_dir, paths = Path(argv[0]), argv[1], argv[2:]
-    cfg = load_config()
+def run(cfg, ngsim_paths, our_paths, out_dir):
+    """Score the NGSIM windows and our recordings with the same metrics; write both csv files and the plot."""
+    out_dir.mkdir(parents=True, exist_ok=True)
     metrics.SMOOTHING_S = SMOOTHING_S      # the same smoothing for both, whatever the module default is
-    rows, ours = human_rows(paths, cfg), our_rows(recordings_dir, cfg)
+    rows, ours = human_rows(ngsim_paths, cfg), our_rows(our_paths, cfg)
     write_csv(rows, out_dir / "human_driving.csv")
     write_csv(ours, out_dir / "system_driving.csv")
     plot_comparison(rows, ours, out_dir / "human_vs_system.png")
     print(f"{len(rows)} stop-and-go windows of {WINDOW_S:.0f} s -> {out_dir}")
 
-
-if __name__ == "__main__":
-    main()

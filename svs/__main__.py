@@ -7,6 +7,7 @@ Offline commands (no simulator):
   evaluate    replay recordings in every mode: metrics table + report figures
   calibrate   sensor bias / noise from recordings -> suggested config values
   tune        grid search of fusion / warning parameters on recordings
+  human-baseline  score real human drivers (NGSIM) with the same metrics, against our recordings
 
 Any config value can be changed without editing code:
   --set fusion.sigma_accel_mps2=2.0 --set warning.ttc_on_s=2.2
@@ -78,6 +79,11 @@ def build_parser():
     tune.add_argument("recordings", nargs="+", help="the TUNING set (keep separate test recordings!)")
     tune.add_argument("--out", type=Path, help="default: OUTPUT_DIR/tuning")
     tune.add_argument("--quick", action="store_true", help="smaller grid")
+
+    human = sub.add_parser("human-baseline", help="score real human drivers (NGSIM) against our recordings")
+    human.add_argument("recordings", help="our recordings: a .npz file, a directory or a glob")
+    human.add_argument("ngsim_csv", nargs="+", help="NGSIM trajectory csv files")
+    human.add_argument("--out", type=Path, help="default: OUTPUT_DIR/human")
     return parser
 
 
@@ -132,6 +138,9 @@ def main(argv=None):
         elif args.command == "tune":
             from svs.apps import tune
             tune.run(cfg, _recordings(args.recordings), args.out or out / "tuning", quick=args.quick)
+        elif args.command == "human-baseline":
+            from svs.apps import human_baseline
+            human_baseline.run(cfg, args.ngsim_csv, _recordings([args.recordings]), args.out or out / "human")
     except RuntimeError as err:
         if args.command != "run":
             raise

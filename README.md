@@ -47,6 +47,7 @@ Activate the venv (`.venv\Scripts\activate` on Windows, `source .venv/bin/activa
 | `evaluate` | no | replays recordings in every mode: metrics table + report figures in `outputs/report/`; `driving.csv` with comfort / safety / energy |
 | `calibrate` | no | sensor bias / noise from recordings -> `calibration.json` |
 | `tune` | no | grid search of filter / warning parameters -> `best.json` |
+| `human-baseline` | no | scores real drivers (NGSIM csv) and our recordings with the same metrics -> csv + box plots in `outputs/human/` |
 
 Examples:
 
@@ -60,6 +61,7 @@ python -m svs evaluate outputs/recordings/carla                     # all record
 python -m svs --set fusion.sigma_accel_mps2=2.5 evaluate "outputs/recordings/carla/slow_jam_*.npz"
 python -m svs calibrate "outputs/recordings/carla/fast_jam_*.npz"
 python -m svs --config-file outputs/calibration/calibration.json evaluate outputs/recordings/carla
+python -m svs human-baseline outputs/recordings/carla ngsim_i80.csv   # NGSIM drivers vs our runs
 ```
 
 Global options (before the command): `--host`, `--port`, `--town` override `.env`;

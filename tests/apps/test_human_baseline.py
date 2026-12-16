@@ -2,7 +2,11 @@ import csv
 
 import numpy as np
 
+from svs import driving_metrics
+from svs.__main__ import main
+
 from svs.apps.human_baseline import FT_TO_M, WINDOW_S, DT_S, read_vehicles, stop_and_go_windows
+from tests.synthetic import following_recording
 
 
 def write_ngsim(path, leader_speed_mps, gap_m=5.0, length_m=4.5):
@@ -33,3 +37,15 @@ def test_free_flowing_traffic_is_not_a_window(tmp_path):
     write_ngsim(tmp_path / "b.csv", np.full(int(WINDOW_S / DT_S), 20.0))
 
     assert list(stop_and_go_windows(read_vehicles(tmp_path / "b.csv"))) == []
+
+
+def test_command_writes_csv_and_plot_for_both_sides(tmp_path, monkeypatch):
+    monkeypatch.setattr(driving_metrics, "SMOOTHING_S", driving_metrics.SMOOTHING_S)   # the command changes it
+    frames = int(WINDOW_S / DT_S)
+    write_ngsim(tmp_path / "a.csv", np.where(np.arange(frames) < frames // 2, 0.0, 3.0))
+    following_recording().save(tmp_path / "following.npz")
+
+    out = tmp_path / "out"
+    assert main(["human-baseline", str(tmp_path), str(tmp_path / "a.csv"), "--out", str(out)]) == 0
+
+    assert sorted(p.name for p in out.iterdir()) == ["human_driving.csv", "human_vs_system.png", "system_driving.csv"]
