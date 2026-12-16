@@ -1,11 +1,11 @@
-"""Camera-only "let it in" trigger: a car right beside us is coming into our lane (issue #13).
+"""Camera-only "let it in" trigger: a car right beside us is coming into our lane.
 
 We only have a front camera and a front radar, so a car that squeezes in from the side at walking
 pace is seen late and its distance is unreliable (box cut by the image border). This uses no
 distance: it watches the inner edge of each nearby box (the one facing our lane) and fires when
 that edge moves towards the image centre, fast and steadily, while we are slow. Then the controller
 stops gently and waits hold_s: by then the car is in front of us and the fused estimate follows it
-(releasing as soon as the camera picks it as lead was too early: the filter still held the old lead).
+(releasing as soon as the camera picks it as lead is too early: the filter still holds the old lead).
 
 What else moves the inner edge, and how it is ruled out:
 - we catch up with a slower car beside us: its edge moves outwards (the box grows away from us);

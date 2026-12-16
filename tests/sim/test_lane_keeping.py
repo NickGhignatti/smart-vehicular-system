@@ -1,6 +1,6 @@
 """Lane keeping (pure pursuit) and lane routes on a fake road with a curve (no simulator).
 
-Issue #3: on Town06 the scripted cars cut the corner onto the sidewalk. The road here is a
+On Town06 the scripted cars cut the corner onto the sidewalk. The road here is a
 straight along +x followed by a right-hand curve of radius R (CARLA is left-handed: +y is
 right), like a junction exit.
 """
@@ -143,7 +143,7 @@ def test_route_truth_measures_the_gap_along_the_lane():
 
 
 def test_next_in_lane_takes_the_straight_branch_at_a_junction():
-    """Town06: right-turn and straight branches share lane id and initial heading (issue #3)."""
+    """Town06: right-turn and straight branches share lane id and initial heading."""
     from types import SimpleNamespace as NS
     from svs.sim.traffic import next_in_lane
 

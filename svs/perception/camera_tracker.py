@@ -1,8 +1,7 @@
 """Front camera -> lead-vehicle measurement (gap, uncertainty, bearing).
 
-Camera counterpart of Lab5's FrontRadarTracker: call `update()` once per frame and read
-the result from `measurement`. Unlike Lab4/Lab5 there is no exponential smoothing here:
-the tracker reports raw per-frame measurements with a 1-sigma uncertainty, and the
+Call `update()` once per frame and read the result from `measurement`. There is no
+smoothing here: the tracker reports raw per-frame measurements with a 1-sigma uncertainty, and the
 Kalman filter (svs.fusion) does the smoothing using that uncertainty.
 """
 

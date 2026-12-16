@@ -93,9 +93,8 @@ def run(cfg, paths, out_dir):
     overhang, _, n_ground = robust_stats(d["ground_overhang"])
     width, _, n_width = robust_stats(d["implied_width"])
     sigma_ratio, n_ratio = sigma_scale(d["gt_gap"], cam_err, d["cam_sigma"], EDGES)
-    # Ground plane: the box bottom is seen at tan(angle below horizon) = h / (d + overhang). With
-    # the wrong height h the error grows with distance; with the wrong overhang it is constant.
-    # Fit both by least squares in the angle (pixel noise is unbiased there): t*d = h - overhang*t.
+    # box bottom: tan(angle below horizon) = h / (d + overhang); wrong h grows with distance,
+    # wrong overhang is constant; least squares in the angle: t*d = h - overhang*t
     height_note = ""
     ok = np.isfinite(d["ground_distance"]) & np.isfinite(d["true_cam_distance"])
     if ok.sum() >= 20 and np.ptp(d["true_cam_distance"][ok]) > 5.0:

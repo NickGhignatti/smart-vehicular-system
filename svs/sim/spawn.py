@@ -1,7 +1,6 @@
 """Scenario helpers: vehicle blueprints, straight-lane search, ego/lead spawning.
 
-Adapted from the Lab5 solution (spawn_vehicle_pair_straight), with a random.Random
-instance passed in so spawn choices are reproducible from the configured seed.
+A random.Random instance is passed in so spawn choices are reproducible from the configured seed.
 """
 
 import logging

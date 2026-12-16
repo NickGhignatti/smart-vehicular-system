@@ -22,7 +22,7 @@ takes over sooner, after reinit_closer_after consistent frames (at once for a te
 Fused confirmation needs the camera (a radar ghost must never warn), except in an emergency:
 a vehicle-like radar track closing in fast at short range (TTC < urgent_ttc_s) is confirmed
 radar-only, flagged `radar_only`, so a blind camera (lead around a bend) does not leave the
-driver without a warning (issue 3).
+driver without a warning.
 
 Physical limits: the gap never goes below 0. A coasting track cannot integrate the last
 closing speed through the lead (at contact both sensors lose it): the gap stops at 0 and

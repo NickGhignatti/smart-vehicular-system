@@ -1,10 +1,9 @@
 """CARLA traffic helpers for the scenario runner: lane keeping, adjacent lanes, spawning.
 
-Steering follows Lab3's waypoint route exercise (aim at a waypoint ahead in the desired
-lane), with the pure-pursuit law instead of a gain on the heading error: the steering angle
-is the one that drives the car on the circle through the aim point. A plain gain oversteers
-in curves and the car settles on the inside of the bend (it cut corners onto the sidewalk on
-Town06, issue #3). Changing the desired lane id makes the vehicle change lane (cut-in).
+Steering aims at a waypoint ahead in the desired lane with the pure-pursuit law instead of a
+gain on the heading error: the steering angle is the one that drives the car on the circle
+through the aim point. A plain gain oversteers in curves and the car settles on the inside of
+the bend (it cut corners onto the sidewalk on Town06). Changing the desired lane id makes the vehicle change lane (cut-in).
 
 `curve_speed` caps the speed before bends (lateral acceleration limit), like a driver would.
 """
@@ -122,7 +121,7 @@ class LaneKeeper:
         if not wp.is_junction or self._entry is None:
             self._entry = wp
             return wp
-        # Junction roads overlap and get_waypoint may return a turning one (Town06, issue #3):
+        # Junction roads overlap and get_waypoint may return a turning one (Town06):
         # stay on the branch next_in_lane picks from where the vehicle entered the junction.
         best, best_d, cur, inside = wp, math.inf, self._entry, False
         for _ in range(100):                            # 1 m steps, junctions are shorter than 100 m

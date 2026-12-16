@@ -2,7 +2,7 @@
 
 Pure numpy, no CARLA import, so every formula here is unit-tested offline.
 
-Frames follow CARLA (Lab2/Lab4): x forward, y right, z up, angles in degrees with
+Frames follow CARLA: x forward, y right, z up, angles in degrees with
 negative pitch = looking down. Points are expressed relative to the camera position,
 with axes aligned to the vehicle heading (the camera is only pitched, not yawed/rolled).
 """

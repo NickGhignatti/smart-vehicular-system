@@ -1,4 +1,4 @@
-"""Regression tests for issue #3: ego rear-ends a stopped lead right after a curve (Town06).
+"""Regression tests: ego rear-ends a stopped lead right after a curve (Town06).
 
 What went wrong, and the test that pins each fix:
 - the fused gap coasted through zero to -10.8 m               -> test_gap_never_goes_negative_*
@@ -110,7 +110,7 @@ def test_closer_vehicle_replaces_a_confirmed_track_after_three_frames():
     while t.step(DT, radar=radar(gap, -2.0)).gap_m > 20.0:
         gap -= 2.0 * DT
         frames += 1
-    assert frames + 1 == CFG.reinit_closer_after          # vs reinit_after (6) before issue #3
+    assert frames + 1 == CFG.reinit_closer_after          # faster than reinit_after (6)
 
 
 def test_closer_radar_target_does_not_replace_a_track_the_camera_vouches_for():

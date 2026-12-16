@@ -45,8 +45,7 @@ class CameraConfig:
     fov: float = 60.0
     # Same as the world step, so in synchronous mode every tick has an image.
     sensor_tick: float = 0.05
-    # Windshield mount from Lab4; the slight downward pitch keeps the lead's wheels in
-    # view down to a ~1.7 m gap.
+    # Windshield mount; the slight downward pitch keeps the lead's wheels in view down to a ~1.7 m gap.
     x: float = 1.8
     z: float = 1.4
     pitch: float = -6.0
@@ -75,9 +74,8 @@ class CameraPerceptionConfig:
     bottom_to_rear_m: float = 0.96     # measured by calibrate on the CARLA cars
     # The widest part of a car is ~0.65 m ahead of its rear bumper, so the apparent width reads that much too far.
     width_to_rear_m: float = 0.65
-    # Camera height above the road. 0 = use the height measured at the start of each run (stored in
-    # the recording). TUNE: `calibrate` suggests it when the ground-plane error grows with distance
-    # (wrong height), e.g. for recordings made before the settle fix (measured 1.7 m vs 1.4 m).
+    # Camera height above the road. 0 = use the height measured at the start of each run.
+    # TUNE: `calibrate` suggests it when the ground-plane error grows with distance.
     mount_height_m: float = 0.0
     min_box_px: int = 12
     border_px: int = 2
@@ -88,7 +86,7 @@ class CameraPerceptionConfig:
     # YOLO detector (optional dependency, see requirements-yolo.txt).
     yolo_model: str = "yolov8n.pt"
     yolo_confidence: float = 0.4
-    # "Let it in" (svs.perception.cut_in, issue #13): a car beside us whose inner box edge moves
+    # "Let it in" (svs.perception.cut_in): a car beside us whose inner box edge moves
     # towards the image centre this fast, for cut_in_frames frames in a row, while we are slow.
     cut_in_speed_pxps: float = 120.0
     cut_in_frames: int = 5
@@ -110,7 +108,7 @@ class RadarConfig:
     points_per_second: int = 6000
     range: float = 80.0
     sensor_tick: float = 0.05
-    # Front bumper mount (as in Lab5).
+    # Front bumper mount.
     x: float = 2.0
     z: float = 1.0
 
@@ -124,27 +122,23 @@ class RadarPerceptionConfig:
     # Systematic range offset (measured - true), removed from every reading.
     # TUNE: `python -m svs calibrate` reports it.
     range_bias_m: float = -0.07        # the nearest-return percentile reads short
-    # Degradation applied on top of the CARLA detections (CARLA's radar has no noise model).
-    # Real automotive radars: ~0.1 m / ~0.1 m/s per target, occasional ghost targets.
-    # The target error is one draw per frame, shared by all the points of the target (it does not
-    # average away with more points); the point error is the small jitter around it.
-    # TUNE: keep these fixed across modes; they define the "realistic radar" of the study.
+    # Noise on top of CARLA's perfect radar: ~0.1 m / 0.1 m/s per target, like automotive radars.
+    # The target error is shared by all its points, so more points do not average it away.
+    # TUNE: keep fixed across modes; they define the "realistic radar" of the study.
     target_depth_noise_m: float = 0.10
     target_velocity_noise_mps: float = 0.10
     point_depth_noise_m: float = 0.10
     point_velocity_noise_mps: float = 0.10
     frame_dropout: float = 0.03        # probability that a whole radar frame is lost
-    # Ghost targets: stationary false returns in the corridor (manhole covers, bridges, debris).
-    # Each lives ghost_duration_s and moves towards the ego at the ego speed, like a real
-    # stationary object, so a radar-only system sees a target closing in fast.
+    # Ghosts: stationary false returns (manhole covers, bridges). Each closes in at the ego speed,
+    # like a real stationary object.
     ghosts_per_minute: float = 3.0
     ghost_duration_s: float = 0.8
     min_points: int = 2                # fewer corridor points than this = no measurement
-    # "Looks like a vehicle": enough points and returns above the radar mount (a car is ~1.5 m
-    # tall, the radar at ~1 m; guardrails, manholes and the degrader's ghosts stay below it).
-    # Only a vehicle-like radar target may confirm a fused track without the camera (FusionConfig.urgent_*).
-    # Close in, the radar's vertical field of view cannot reach that high: the threshold drops
-    # to half of what it can see (0.5 * range * tan(vertical_fov / 2)), always above the mount.
+    # "Looks like a vehicle": enough points and returns above the radar mount (a car is ~1.5 m tall;
+    # guardrails, manholes and ghosts stay below). Only such a target may confirm a fused track
+    # without the camera (FusionConfig.urgent_*). Close in, the threshold drops to half the radar's
+    # vertical reach (0.5 * range * tan(vertical_fov / 2)), always above the mount.
     # TUNE: on the real lead the target top is above 0.1 m beyond ~3 m.
     vehicle_min_points: int = 4
     vehicle_min_top_m: float = 0.1
@@ -153,7 +147,7 @@ class RadarPerceptionConfig:
 @dataclass(frozen=True)
 class PathConfig:
     # Predicted ego path for the sensors' lane corridors: the circle of curvature yaw rate / speed.
-    # Off (use_yaw_rate=False) the corridors are straight, as before issue #3.
+    # Off (use_yaw_rate=False) the corridors are straight.
     use_yaw_rate: bool = True
     min_speed_mps: float = 2.0         # below this yaw rate / speed is meaningless: straight corridor
     max_curvature: float = 0.1         # 1/m (10 m radius), clamps glitches
@@ -182,13 +176,11 @@ class FusionConfig:
     init_rate_sigma_mps: float = 3.0   # closing-speed uncertainty of a track started from the camera only
     # Fused initialization: camera and radar must agree laterally to start a track from both.
     max_lateral_disagreement_m: float = 1.5
-    # Fused mode: a track is confirmed only after the camera has seen it at least once, so a
-    # radar-only false target (ghost) can never raise a warning. Once confirmed, the track
-    # keeps running on radar alone through camera occlusions.
+    # Fused mode: confirm a track only after the camera has seen it once, so a ghost cannot warn.
+    # Once confirmed, it keeps running on radar alone through camera occlusions.
     fused_confirm_requires_camera: bool = True
-    # ... except in an emergency: a radar-only track that is vehicle-like, close and closing in fast
-    # (TTC below urgent_ttc_s) is confirmed without waiting for the camera, which may be blind
-    # (lead around a bend, glare, occlusion). Flagged as radar_only in the estimate. Issue #3.
+    # Except in an emergency: a vehicle-like radar track, close and closing in fast (TTC below
+    # urgent_ttc_s), is confirmed without the camera (blind in a bend or glare). Flagged radar_only.
     urgent_confirm: bool = True
     urgent_ttc_s: float = 2.0
     urgent_max_gap_m: float = 25.0
@@ -224,8 +216,7 @@ class ControlConfig:
     max_speed_mps: float = 50 / 3.6    # the speed cap grows with the room up to this (see acc.speed_cap)
     k_speed: float = 0.5               # 1/s, speed tracking towards cruise_speed
     max_accel_mps2: float = 0.5        # slow, smooth move-off
-    coast_time_s: float = 2.4          # pedals released, speed decays as exp(-t / this): rolls v * this metres
-                                       # (CARLA coast-down 10-50 km/h, 2026-12-06: decel = v / 2.35 s)
+    coast_time_s: float = 2.4          # pedals released, speed decays as exp(-t / this): rolls v * this metres (measured in CARLA)
     coast_decel_mps2: float = 1.5      # releasing at speed: ease off the throttle, never slow down harder than this
     release_margin_s: float = 0.3      # speed cap: release this much before rolling would no longer stop in time
     # Neighbouring lanes (front radar): do not drive past a car there much faster than it goes,
@@ -235,7 +226,6 @@ class ControlConfig:
     neighbour_ahead_m: float = 10.0      # be down to its speed + margin when it is this far ahead
     neighbour_behind_m: float = 6.0    # until it is this far behind us (we have passed it)
     neighbour_memory_s: float = 10.0
-                                       # (measured in CARLA, slow_jam: 2.4-2.5 s from 1.4 m/s down to 0.3 m/s)
     brake_from_mps2: float = 0.5       # brake only when the deceleration needed exceeds this
     comfort_decel_mps2: float = 3.0    # "gentle slow-down"
     emergency_decel_mps2: float = 6.0  # only when TTC < emergency_ttc_s
@@ -243,7 +233,7 @@ class ControlConfig:
     max_jerk_mps3: float = 2.5
     # Acceleration -> pedals mapping for CARLA vehicles.
     # TUNE: compare commanded vs actual acceleration in a run.
-    throttle_per_mps2: float = 0.12    # from the run's pedal-mapping check on slow_jam (was 0.25: 2x too strong)
+    throttle_per_mps2: float = 0.12    # from the pedal-mapping check on slow_jam
     throttle_bias: float = 0.15        # throttle needed to hold speed (rolling resistance)...
     throttle_per_mps: float = 0.025    # ...plus this per m/s (CARLA: 0.16 at 5 km/h, 0.49 at 50 km/h)
     brake_per_mps2: float = 0.12
