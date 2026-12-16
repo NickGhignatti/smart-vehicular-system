@@ -69,10 +69,7 @@ class FrontCameraTracker:
         self.detector = detector
         self.cfg = cfg
         self.bumper_offset_m = bumper_offset_m
-        self.selector = LeadSelector(
-            camera, cfg.lane_half_width_m, cfg.lane_margin_m, cfg.max_misses,
-            cfg.car_width_m, cfg.border_px, cfg.min_box_px,
-        )
+        self.selector = LeadSelector(camera, cfg)
 
         self.detections = []
         self.lead = None

@@ -14,7 +14,7 @@ import math
 import numpy as np
 import pytest
 
-from svs.config import FusionConfig, RadarPerceptionConfig, load_config, with_overrides
+from svs.config import CameraPerceptionConfig, FusionConfig, RadarPerceptionConfig, load_config, with_overrides
 from svs.data.recording import FrameData, Recording
 from svs.decision.warning import ForwardCollisionWarning
 from svs.config import WarningConfig
@@ -189,8 +189,8 @@ def test_curved_corridor_radar_keeps_the_lead_and_drops_the_rail_ahead():
 def test_curved_corridor_camera_selects_the_lead_on_the_bend():
     k = 1 / 25
     lead = car_detection(CAMERA, 15.0, lateral_m=float(path_lateral(15.0, k)))
-    assert LeadSelector(CAMERA).update([lead]) is None
-    assert LeadSelector(CAMERA).update([lead], curvature=k) == lead
+    assert LeadSelector(CAMERA, CameraPerceptionConfig()).update([lead]) is None
+    assert LeadSelector(CAMERA, CameraPerceptionConfig()).update([lead], curvature=k) == lead
 
 
 def test_vehicle_like_radar_measurement():

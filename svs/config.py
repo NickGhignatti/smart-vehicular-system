@@ -63,6 +63,9 @@ class CameraPerceptionConfig:
     lane_half_width_m: float = 1.8
     lane_margin_m: float = 0.5
     max_misses: int = 5
+    lead_min_iou: float = 0.3          # overlap with last frame's lead that still counts as the same car
+    car_length_m: float = 4.5          # the far corner of a car's flank is this far behind its rear face
+    intrusion_m: float = 0.5           # a flank must be this far into our lane to count as in it
     # Distance estimation.
     car_width_m: float = 1.85
     sigma_car_width_m: float = 0.15
