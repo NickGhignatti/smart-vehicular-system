@@ -268,23 +268,37 @@ def load_config():
     return AppConfig()
 
 
-def with_overrides(cfg, overrides):
-    """Return cfg with "section.field" -> value overrides applied (strings are cast to the field type).
+_BOOLEAN_WORDS = {"1": True, "true": True, "yes": True, "on": True, "0": False, "false": False, "no": False, "off": False}
+_ACCEPTED_TYPES = {bool: (bool,), int: (int,), float: (int, float), str: (str,)}
 
-    Example: {"fusion.sigma_accel_mps2": "2.0", "warning.ttc_on_s": 2.2}
+
+def _cast(key, value, current):
+    """Value converted to the type of the field it replaces; ValueError names the key and the type."""
+    kind = type(current)
+    try:
+        if isinstance(value, str) and kind is not str:
+            return _BOOLEAN_WORDS[value.strip().lower()] if kind is bool else kind(value)
+        # bool is an int in Python: True must not pass for a number
+        if isinstance(value, _ACCEPTED_TYPES[kind]) and (kind is bool or not isinstance(value, bool)):
+            return kind(value)
+    except (KeyError, ValueError):
+        pass
+    raise ValueError(f"{key}: expected {kind.__name__}, got {value!r}")
+
+
+def with_overrides(cfg, overrides):
+    """Return cfg with "section.field" -> value overrides applied.
+
+    Strings are parsed and other values type-checked against the field; a wrong key or value raises
+    ValueError naming the key. Example: {"fusion.sigma_accel_mps2": "2.0", "warning.ttc_on_s": 2.2}
     Used by `--set` / `--config-file` on the command line and by the tuning tools.
     """
     sections = {}
     for key, value in overrides.items():
         section, _, name = key.partition(".")
         if not name or not hasattr(cfg, section) or not hasattr(getattr(cfg, section), name):
-            raise KeyError(f"Unknown config key {key!r} (expected section.field, e.g. fusion.sigma_accel_mps2)")
-        current = getattr(getattr(cfg, section), name)
-        if isinstance(value, str) and not isinstance(current, str):
-            if isinstance(current, bool):
-                value = value.strip().lower() in ("1", "true", "yes", "on")
-            else:
-                value = type(current)(value)
+            raise ValueError(f"Unknown config key {key!r} (expected section.field, e.g. fusion.sigma_accel_mps2)")
+        value = _cast(key, value, getattr(getattr(cfg, section), name))
         sections.setdefault(section, {})[name] = value
     for section, values in sections.items():
         cfg = dataclasses.replace(cfg, **{section: dataclasses.replace(getattr(cfg, section), **values)})
