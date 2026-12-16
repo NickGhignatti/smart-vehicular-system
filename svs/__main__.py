@@ -20,7 +20,7 @@ import logging
 import sys
 from pathlib import Path
 
-from svs.config import load_config, load_overrides_file, with_overrides
+from svs.config import DETECTORS, load_config, load_overrides_file, with_overrides
 from svs.fusion.tracker import MODES
 from svs.scenarios import SCENARIOS
 
@@ -59,7 +59,7 @@ def build_parser():
     run.add_argument("--seed", type=int, default=None, help="scenario seed (default: SEED from .env)")
     run.add_argument("--seconds", type=float, default=90.0, help="simulated duration")
     run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by the controller")
-    run.add_argument("--detector", choices=("instance", "yolo"), help="override CameraPerceptionConfig.detector")
+    run.add_argument("--detector", choices=DETECTORS, help="override CameraPerceptionConfig.detector")
     run.add_argument("--weather", default="ClearNoon", help="carla.WeatherParameters preset (Lab2), e.g. HardRainNoon")
     run.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
     run.add_argument("--video", action="store_true", help="also save the HUD video (demo deliverable)")
@@ -99,7 +99,10 @@ def build_config(args):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    cfg = build_config(args)
+    try:
+        cfg = build_config(args)
+    except ValueError as err:
+        raise SystemExit(f"error: {err}")
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else cfg.log_level,
