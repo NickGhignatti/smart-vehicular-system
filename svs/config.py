@@ -138,7 +138,6 @@ class RadarPerceptionConfig:
     # TUNE: on the real lead the target top is above 0.1 m beyond ~3 m.
     vehicle_min_points: int = 4
     vehicle_min_top_m: float = 0.1
-    vertical_fov_deg: float = 10.0     # same as RadarConfig.vertical_fov
 
 
 @dataclass(frozen=True)
