@@ -167,9 +167,9 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                 lane_wp = ego_lane.lane_waypoint()
                 if lane_wp is not None:
                     # Start the centre line a bit behind the ego so its own projection is on it.
-                    start = (lane_wp.previous(5.0) or [lane_wp])[0] if hasattr(lane_wp, "previous") else lane_wp
+                    start = (lane_wp.previous(5.0) or [lane_wp])[0]
                     route = lane_route(start, TRUTH_HORIZON_M + 5.0, lane_id=ego_lane.lane_id)
-                    half = 0.5 * getattr(lane_wp, "lane_width", 3.5)
+                    half = 0.5 * lane_wp.lane_width
                     truth = nearest_lead_truth(ego, vehicles, half, route_xy=route)
                 else:
                     truth = nearest_lead_truth(ego, vehicles)
@@ -317,16 +317,13 @@ class CollisionLog:
 
 
 def _actor_name(actor):
-    role = getattr(actor, "attributes", {}).get("role_name", "")
-    type_id = getattr(actor, "type_id", "?")
-    return f"{role} ({type_id})" if role else type_id
+    role = actor.attributes.get("role_name", "")
+    return f"{role} ({actor.type_id})" if role else actor.type_id
 
 
 def _impact(event):
-    """', front/rear impact, impulse N N*s' in the ego frame, or '' when the event has no impulse."""
-    imp, tf = getattr(event, "normal_impulse", None), getattr(event, "transform", None)
-    if imp is None or tf is None:
-        return ""
+    """', front/rear impact, impulse N N*s' in the ego frame."""
+    imp, tf = event.normal_impulse, event.transform
     fwd, right = tf.get_forward_vector(), tf.get_right_vector()
     lon, lat = imp.x * fwd.x + imp.y * fwd.y, imp.x * right.x + imp.y * right.y
     kind = "front/rear" if abs(lon) >= abs(lat) else ("side (from the left)" if lat < 0 else "side (from the right)")

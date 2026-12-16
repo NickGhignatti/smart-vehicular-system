@@ -106,22 +106,20 @@ class LaneKeeper:
         self.max_steer = max_steer
         self._entry = None          # last lane waypoint outside a junction
         self.follow = None          # another LaneKeeper whose lane this vehicle moves into (cut-in)
-        extent = getattr(getattr(vehicle, "bounding_box", None), "extent", None)
-        half_length = extent.x if extent is not None else 2.3
-        self.wheelbase_m = 1.2 * half_length                 # ~2.9 m for a 4.8 m long car
+        self.wheelbase_m = 1.2 * vehicle.bounding_box.extent.x                 # ~2.9 m for a 4.8 m long car
         self.rear_axle_m = 0.5 * self.wheelbase_m            # behind the vehicle origin
         self.max_steer_angle_rad = math.radians(_max_steer_angle_deg(vehicle))
 
     def lane_waypoint(self):
         """Waypoint of the vehicle's position in the lane it keeps (its current lane if that one is gone)."""
         location = self.vehicle.get_location()
-        if getattr(self, "follow", None) is not None:
+        if self.follow is not None:
             return self._followed_lane_waypoint(location)
         wp = driving_waypoint(self.map, location)
         if wp is None:
             return None
         wp = lane_with_id(wp, self.lane_id) or wp
-        if not getattr(wp, "is_junction", False) or self._entry is None:
+        if not wp.is_junction or self._entry is None:
             self._entry = wp
             return wp
         # Junction roads overlap and get_waypoint may return a turning one (Town06, issue #3):
@@ -193,13 +191,9 @@ class LaneKeeper:
         return min(max_speed_mps, math.sqrt(max_lateral_accel_mps2 / curvature))
 
 
-def _max_steer_angle_deg(vehicle, default=70.0):
-    """Maximum front-wheel steering angle of a CARLA vehicle (deg); default when unavailable."""
-    try:
-        wheels = vehicle.get_physics_control().wheels
-        return float(max(w.max_steer_angle for w in wheels)) or default
-    except Exception:            # fakes, or a server that does not expose physics control
-        return default
+def _max_steer_angle_deg(vehicle):
+    """Maximum front-wheel steering angle of a CARLA vehicle (deg)."""
+    return float(max(wheel.max_steer_angle for wheel in vehicle.get_physics_control().wheels))
 
 
 def spawn_in_lane(world, blueprint, reference_wp, offset_m, lane_wp=None, lift=0.3):

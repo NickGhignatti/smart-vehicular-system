@@ -123,6 +123,9 @@ class FakeVehicle(FakeActor):
         self.control = carla.VehicleControl()
         self.bounding_box = NS(location=carla.Location(z=0.7), extent=carla.Vector3D(2.4, 0.95, 0.75))
 
+    def get_physics_control(self):
+        return NS(wheels=[NS(max_steer_angle=70.0)] * 4)
+
     def get_transform(self):
         return carla.Transform(carla.Location(x=self.x, y=self.y, z=0.0), carla.Rotation(yaw=self.yaw))
 
@@ -177,7 +180,8 @@ class FakeSensor(FakeActor):
             me = self.parent
             for car in self._others():
                 if abs(car.x - me.x) < 4.8 and abs(car.y - me.y) < 1.9:
-                    self.callback(NS(frame=frame, timestamp=timestamp, other_actor=car))
+                    self.callback(NS(frame=frame, timestamp=timestamp, other_actor=car, normal_impulse=carla.Vector3D(),
+                                     transform=me.get_transform()))
             return
         if self.type_id.startswith("sensor.camera"):
             w, h = int(float(self.attrs["image_size_x"])), int(float(self.attrs["image_size_y"]))
