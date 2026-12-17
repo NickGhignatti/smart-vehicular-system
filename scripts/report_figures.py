@@ -1,8 +1,9 @@
-"""Figures for the report from the benchmark replays (outputs/final) and the human baseline (outputs/human).
+"""Figures for the report from the benchmark replays and the human baseline.
 
-Run: .venv/bin/python scripts/report_figures.py
+Run: .venv/bin/python scripts/report_figures.py [--benchmark-dir DIR] [--human-dir DIR]
 """
 
+import argparse
 import csv
 from pathlib import Path
 
@@ -13,7 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-FINAL, HUMAN, OUT = ROOT / "outputs" / "final", ROOT / "outputs" / "human", ROOT / "report" / "figures"
+OUT = ROOT / "report" / "figures"
 CONFIGS = ("baseline", "camera_320", "camera_1280", "radar_1500", "radar_24000")
 CONFIG_LABELS = ("baseline\n640x360, 6000 pts/s", "camera\n320x180", "camera\n1280x720", "radar\n1500 pts/s", "radar\n24000 pts/s")
 COLORS = {"radar": "#0072B2", "camera": "#E69F00", "fused": "#009E73"}   # Okabe-Ito, colour-blind safe
@@ -36,8 +37,8 @@ def finish(fig, name):
     plt.close(fig)
 
 
-def estimation_by_range():
-    table = {(r["mode"], r["range"]): number(r["std_m"]) for r in rows(FINAL / "baseline" / "report" / "by_range.csv")}
+def estimation_by_range(benchmark_dir):
+    table = {(r["mode"], r["range"]): number(r["std_m"]) for r in rows(benchmark_dir / "baseline" / "report" / "by_range.csv")}
     fig, ax = plt.subplots(figsize=(7, 4))
     width = 0.26
     for i, mode in enumerate(("radar", "camera", "fused")):
@@ -54,8 +55,8 @@ def estimation_by_range():
     finish(fig, "estimation-by-range.png")
 
 
-def estimation_by_setting():
-    summary = {c: {r["mode"]: r for r in rows(FINAL / c / "report" / "summary.csv")} for c in CONFIGS}
+def estimation_by_setting(benchmark_dir):
+    summary = {c: {r["mode"]: r for r in rows(benchmark_dir / c / "report" / "summary.csv")} for c in CONFIGS}
     fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4))
     width, x = 0.26, np.arange(len(CONFIGS))
     for i, mode in enumerate(("radar", "camera", "fused")):
@@ -79,10 +80,10 @@ def estimation_by_setting():
     finish(fig, "estimation-by-setting.png")
 
 
-def sensor_study_driving():
+def sensor_study_driving(benchmark_dir):
     panels = (("jerk_rms_mps3", "Jerk RMS (m/s³)"), ("accel_vs_lead", "Ego / lead acceleration (RMS ratio)"),
               ("min_ttc_s", "Minimum time to collision (s)"), ("traction_kj_per_km", "Traction energy (kJ/km)"))
-    data = {c: rows(FINAL / c / "report" / "driving.csv") for c in CONFIGS}
+    data = {c: rows(benchmark_dir / c / "report" / "driving.csv") for c in CONFIGS}
     fig, axes = plt.subplots(2, 2, figsize=(10, 6.5))
     rng = np.random.default_rng(0)
     for ax, (name, title) in zip(axes.flat, panels):
@@ -98,10 +99,10 @@ def sensor_study_driving():
     finish(fig, "sensor-study-driving.png")
 
 
-def human_vs_system():
-    human = rows(HUMAN / "human_driving.csv")
+def human_vs_system(human_dir):
+    human = rows(human_dir / "human_driving.csv")
     slow = [r for r in human if number(r["distance_m"]) <= 70]
-    groups = (human, slow, rows(HUMAN / "system_driving.csv"))
+    groups = (human, slow, rows(human_dir / "system_driving.csv"))
     panels = (("decel_p95_mps2", "How hard it brakes\nm/s², lower is gentler"),
               ("jerk_rms_mps3", "How jerky the ride is\njerk in m/s³, lower is smoother"),
               ("min_ttc_s", "Closest call\nseconds left before a crash, higher is safer"))
@@ -118,11 +119,20 @@ def human_vs_system():
     finish(fig, "human-vs-system.png")
 
 
-def main():
-    estimation_by_range()
-    estimation_by_setting()
-    sensor_study_driving()
-    human_vs_system()
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--benchmark-dir", type=Path, default=ROOT / "outputs" / "benchmark",
+                        help="output of scripts/benchmark.sh (default: %(default)s)")
+    parser.add_argument("--human-dir", type=Path, default=ROOT / "outputs" / "human",
+                        help="output of 'python -m svs human-baseline' (default: %(default)s)")
+    args = parser.parse_args(argv)
+    for folder, producer in ((args.benchmark_dir, "scripts/benchmark.sh"), (args.human_dir, "python -m svs human-baseline")):
+        if not folder.is_dir():
+            parser.error(f"no such folder: {folder} (made by {producer})")
+    estimation_by_range(args.benchmark_dir)
+    estimation_by_setting(args.benchmark_dir)
+    sensor_study_driving(args.benchmark_dir)
+    human_vs_system(args.human_dir)
     print("figures in", OUT)
 
 
