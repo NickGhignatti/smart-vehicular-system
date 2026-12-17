@@ -1,7 +1,7 @@
 """Pick the lead vehicle among the camera detections: the nearest one in our lane.
 
-Same idea as the "front corridor" of Lab4/Lab5 (keep only what is straight ahead),
-applied to boxes instead of points. The gate is on the box edge nearest to our path, not its
+Like the radar "front corridor" (keep only what is straight ahead), applied to boxes
+instead of points. The gate is on the box edge nearest to our path, not its
 centre, so a car cutting in (or clipped by the image border) is a candidate as soon as its flank
 is in our lane. A small hysteresis keeps the choice stable: the box
 that was the lead in the previous frame gets a slightly wider corridor, so a lead
@@ -47,9 +47,8 @@ class LeadSelector:
             gate = self.cfg.lane_half_width_m
             if self.previous is not None and iou(det.box, self.previous.box) >= self.cfg.lead_min_iou:
                 gate += self.cfg.lane_margin_m
-            # Inner edge, not centre: a car squeezing in counts as soon as its flank is in our lane.
-            # The box edge nearest the image centre is the far corner of the car's flank (its nose
-            # for a car cutting in), so it is measured car_length_m further than the rear face.
+            # inner edge, not centre: a car squeezing in counts once its flank is in our lane;
+            # that edge is the car's nose, car_length_m further than the rear face
             far = d + self.cfg.car_length_m
             path = float(path_lateral(d, curvature))     # where the car's rear is on our path
             left, right = (self.camera.lateral_offset(u, far) - path for u in (det.box[0], det.box[2]))

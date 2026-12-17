@@ -12,7 +12,7 @@ standard deviation sigma_accel (the lead braking / accelerating in stop-and-go t
 The ego's own acceleration is known (speed sensor), so it enters the prediction as a control
 input: d(gap_rate)/dt = a_lead - a_ego, with u = -a_ego and B = [dt^2/2, dt]. Without it a hard
 ego brake looks like a sudden lead acceleration, the prediction lags and the measurements get
-gated out exactly when they matter (issue #3).
+gated out exactly when they matter.
 
 Sensors plug in through H and R:
 - radar  z = [gap, gap_rate], H = I            (range and Doppler range-rate)

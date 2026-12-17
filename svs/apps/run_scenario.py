@@ -5,13 +5,13 @@ Every frame: sensors -> clean boxes + radar points -> FrameData (saved) -> Pipel
 - lead: follows the scenario speed profile (svs.scenarios), lane keeping;
 - ego: the GapController drives using the --mode estimate (closed loop);
 - the rest of the queue, and in the cut-in scenarios one adjacent car that changes into our lane.
-A safety brake on the ground-truth gap (< 1 m) prevents crashes from ruining a run; it is
-logged, and should never trigger. A collision sensor on the ego records real contacts.
+A safety brake applies full brake when the ground-truth gap is below 1 m; it is logged and counted
+(the cut-in scenarios trigger it). A collision sensor on the ego records real contacts.
 Scripted vehicles slow down before bends (LaneKeeper.curve_speed).
 
 Ground truth follows the ego lane through curves and junctions (centre line ahead from the
 map, svs.sim.traffic.lane_route), and the frames also store the ego yaw rate (for the curved
-sensor corridors), ego / lead poses and their offset from the lane centre (issue #3).
+sensor corridors), ego / lead poses and their offset from the lane centre.
 
 The recording is saved to OUTPUT_DIR/recordings/carla/ (also on Ctrl+C).
 """

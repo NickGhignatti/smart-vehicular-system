@@ -1,10 +1,10 @@
 """Time-to-collision and a stable forward-collision warning.
 
-TTC (Lab5): gap / closing speed while closing in, infinite otherwise. Time headway
+TTC: gap / closing speed while closing in, infinite otherwise. Time headway
 (gap / ego speed) is reported too: in stop-and-go traffic the gap is often constant
 (TTC = inf) while the headway still says whether we follow too close.
 
-Stability, the difference with Lab5's plain threshold:
+Stability, so a plain threshold on a noisy TTC does not blink:
 - hysteresis: raise below ttc_on, clear only above ttc_off (> ttc_on);
 - persistence: TTC must stay below ttc_on for on_frames consecutive frames;
 - minimum duration: once raised, keep it at least min_on_s (no blinking);

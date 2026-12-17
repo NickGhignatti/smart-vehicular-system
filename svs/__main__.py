@@ -61,7 +61,7 @@ def build_parser():
     run.add_argument("--seconds", type=float, default=90.0, help="simulated duration")
     run.add_argument("--mode", choices=MODES, default="fused", help="estimator shown on the HUD / used by the controller")
     run.add_argument("--detector", choices=DETECTORS, help="override CameraPerceptionConfig.detector")
-    run.add_argument("--weather", default="ClearNoon", help="carla.WeatherParameters preset (Lab2), e.g. HardRainNoon")
+    run.add_argument("--weather", default="ClearNoon", help="carla.WeatherParameters preset, e.g. HardRainNoon")
     run.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
     run.add_argument("--video", action="store_true", help="also save the HUD video (demo deliverable)")
     run.add_argument("--metrics", action="store_true", help="print and save comfort / safety / energy metrics")

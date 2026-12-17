@@ -22,7 +22,7 @@ The processing chain is organised in four stages:
 1. **Perception**: lead-vehicle detection in the camera image and extraction of the radar returns of the same target;
 2. **Fusion**: data association and Kalman filtering, with track management to preserve the object over time;
 3. **Decision and control**: TTC computation, warning logic with hysteresis, and a gap-keeping controller;
-4. **Evaluation**: comparison of camera-only, radar-only and fused behaviour in stop-and-go traffic and under mild occlusion.
+4. **Evaluation**: comparison of camera-only, radar-only and fused behaviour in stop-and-go traffic, with and without a car cutting in.
 
 ## Motivations
 
@@ -52,7 +52,15 @@ The objectives of the project are:
 - to produce **fewer false warnings** than the single-sensor baselines without missing critical situations;
 - to keep the estimate stable in **stop-and-go** traffic and through **mild occlusions** of the lead vehicle.
 
-The deliverables are the CARLA code, the Kalman fusion module, this report with distance and TTC plots, and a demonstration video.
+.ref {sec-results} shows how far each one was reached:
+
+- **Noise**: the fusion is clearly better than the camera at every distance. Against the radar it wins only between 1.5 and 3 m, ties between 3 and 5 m and loses beyond 5 m.
+- **False warnings**: the fusion has none, against 35 of the camera alone in the baseline setting. The radar alone has none either, so here the fusion does not beat it.
+- **Stop-and-go**: with no car cutting in, no run has a contact. With a cut-in, 15 of 30 runs have a contact (16 in total), because the cutting car is beside the ego and out of sight of the front sensors.
+- **Occlusion**: not tested. No scenario hides the lead on purpose; only the traffic itself hides it sometimes.
+
+The deliverables are the CARLA code, the Kalman fusion module and this report with distance and TTC plots.
+A demonstration video can be recorded with the `--video` option of the `run` command.
 
 ## Structure of the report
 
@@ -60,3 +68,5 @@ The deliverables are the CARLA code, the Kalman fusion module, this report with 
 with their position and technical characteristics.
 .ref {sec-sota} reviews the state of the art on longitudinal driver assistance, on the perception sensors involved and on sensor fusion,
 and positions this work with respect to it.
+.ref {sec-design} lists the requirements and divides the system into parts, and .ref {sec-implementation} follows the data through them, with the code.
+.ref {sec-results} describes the benchmark and discusses the results.

@@ -17,7 +17,7 @@ def settle(sim, sync, seconds=1.0):
     """Tick for `seconds` so freshly spawned cars (dropped from 0.3 m) rest on the road.
 
     Measuring the camera height right after spawning read ~1.7 m instead of 1.4 m: the ground
-    distance came out ~20% too long (the +2.5 m camera bias of issue #3).
+    distance came out ~20% too long.
     """
     dt = sim.world.get_settings().fixed_delta_seconds or 0.05
     for _ in range(max(1, int(round(seconds / dt)))):

@@ -18,7 +18,7 @@ def _set_attributes(bp, **attributes):
 
 
 def spawn_camera(world, parent, cfg, role_name="svs_front_camera", blueprint="sensor.camera.rgb"):
-    """Front camera (Lab4 spawn_camera). Pass blueprint="sensor.camera.instance_segmentation"
+    """Front camera. Pass blueprint="sensor.camera.instance_segmentation"
     with the same cfg to get a second camera aligned pixel-for-pixel with the RGB one."""
     bp = world.get_blueprint_library().find(blueprint)
     _set_attributes(bp, image_size_x=cfg.width, image_size_y=cfg.height, fov=cfg.fov,
@@ -42,7 +42,7 @@ def image_to_bgra(image):
 
 
 def image_to_bgr(image):
-    """carla.Image (BGRA bytes) -> HxWx3 uint8 BGR array for OpenCV (Lab4)."""
+    """carla.Image (BGRA bytes) -> HxWx3 uint8 BGR array for OpenCV."""
     return image_to_bgra(image)[:, :, :3].copy()
 
 

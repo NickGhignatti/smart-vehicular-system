@@ -8,7 +8,7 @@ from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta, t
 from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.detector import Detection
 
-# The project camera: 640x360, FOV 60, Lab4 mount (1.4 m high, pitch -6).
+# The project camera: 640x360, FOV 60, mount 1.4 m high, pitch -6).
 CAMERA = PinholeCamera(width=640, height=360, fov_deg=60.0, mount_height_m=1.4, pitch_deg=-6.0)
 
 
