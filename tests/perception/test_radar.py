@@ -8,7 +8,7 @@ package must be installed, but no server is required).
 import numpy as np
 import pytest
 
-from svs.perception.radar import (RadarMeasurement, _front_corridor_mask, _to_cartesian, adjacent_lane_objects,
+from svs.perception.radar import (RadarMeasurement, _front_corridor_mask, to_cartesian, adjacent_lane_objects,
                                   extract_radar_measurements)
 
 
@@ -37,33 +37,33 @@ def test_one_object_per_neighbouring_lane_and_not_our_lane():
     assert adjacent_lane_objects(make_points((15.0, 0.0, 2.0, -1.0))) == []
 
 
-# _to_cartesian
+# to_cartesian
 
 
 def test_straight_ahead_point():
-    xyz = _to_cartesian(make_points((20.0, 0.0, 0.0, 0.0)))
+    xyz = to_cartesian(make_points((20.0, 0.0, 0.0, 0.0)))
     np.testing.assert_allclose(xyz, [[20.0, 0.0, 0.0]], atol=1e-9)
 
 
 def test_azimuth_moves_point_sideways():
-    xyz = _to_cartesian(make_points((30.0, 5.0, 0.0, 0.0)))
+    xyz = to_cartesian(make_points((30.0, 5.0, 0.0, 0.0)))
     np.testing.assert_allclose(xyz, [[29.8858, 2.6147, 0.0]], atol=1e-3)
 
 
 def test_altitude_moves_point_up():
-    xyz = _to_cartesian(make_points((10.0, 0.0, 10.0, 0.0)))
+    xyz = to_cartesian(make_points((10.0, 0.0, 10.0, 0.0)))
     np.testing.assert_allclose(xyz, [[9.8481, 0.0, 1.7365]], atol=1e-3)
 
 
 def test_preserves_distance_from_sensor():
     points = make_points((12.0, 7.0, -3.0, 0.0), (45.0, -14.0, 4.0, 0.0), (3.0, 1.0, 0.5, 0.0))
-    xyz = _to_cartesian(points)
+    xyz = to_cartesian(points)
     np.testing.assert_allclose(np.linalg.norm(xyz, axis=1), points[:, 0], atol=1e-9)
 
 
 def test_shape_and_row_order():
     points = make_points((10.0, 0.0, 0.0, 0.0), (20.0, 0.0, 0.0, 0.0), (30.0, 0.0, 0.0, 0.0))
-    xyz = _to_cartesian(points)
+    xyz = to_cartesian(points)
     assert xyz.shape == (3, 3)
     np.testing.assert_allclose(xyz[:, 0], [10.0, 20.0, 30.0], atol=1e-9)
 
@@ -71,7 +71,7 @@ def test_shape_and_row_order():
 def test_to_cartesian_does_not_modify_input():
     points = make_points((12.0, 7.0, -3.0, 1.5))
     before = points.copy()
-    _to_cartesian(points)
+    to_cartesian(points)
     np.testing.assert_array_equal(points, before)
 
 
@@ -87,12 +87,12 @@ def test_real_life_scene():
         (25.0, 14.0, 0.0, 0.0),    # guardrail                 -> drop (|y| too large)
         (0.6, 0.0, 0.0, 0.0),      # reflection on own hood    -> drop (too close)
     )
-    mask = _front_corridor_mask(_to_cartesian(points))
+    mask = _front_corridor_mask(to_cartesian(points))
     assert mask.tolist() == [True, True, False, False, False, False]
 
 
 def test_returns_one_boolean_per_point():
-    mask = _front_corridor_mask(_to_cartesian(make_points((10, 0, 0, 0), (20, 0, 0, 0))))
+    mask = _front_corridor_mask(to_cartesian(make_points((10, 0, 0, 0), (20, 0, 0, 0))))
     assert mask.shape == (2,)
     assert mask.dtype == bool
 
@@ -100,7 +100,7 @@ def test_returns_one_boolean_per_point():
 def test_lateral_limit_is_symmetric():
     # y = 20 * sin(az): +-3 deg -> +-1.05 m (inside), +-6 deg -> +-2.09 m (outside).
     points = make_points((20, 3, 0, 0), (20, -3, 0, 0), (20, 6, 0, 0), (20, -6, 0, 0))
-    mask = _front_corridor_mask(_to_cartesian(points))
+    mask = _front_corridor_mask(to_cartesian(points))
     assert mask.tolist() == [True, True, False, False]
 
 
