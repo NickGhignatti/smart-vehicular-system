@@ -15,10 +15,16 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "report" / "figures"
+TABLES = ROOT / "report" / "tables"
 CONFIGS = ("baseline", "camera_320", "camera_1280", "radar_1500", "radar_24000")
 CONFIG_LABELS = ("baseline\n640x360, 6000 pts/s", "camera\n320x180", "camera\n1280x720", "radar\n1500 pts/s", "radar\n24000 pts/s")
 COLORS = {"radar": "#0072B2", "camera": "#E69F00", "fused": "#009E73"}   # Okabe-Ito, colour-blind safe
 RANGES = ("0-1.5", "1.5-3", "3-5", "5-50")
+SETTING_LABELS = ("Baseline", "Camera 320×180", "Camera 1280×720", "Radar 1500 pts/s", "Radar 24000 pts/s")
+# (table header, driving.csv column, number format); each cell is the median over the runs of one setting
+DRIVING_COLUMNS = (("Jerk [m/s³]", "jerk_rms_mps3", "{:.2f}"), ("Ego / lead acc.", "accel_vs_lead", "{:.2f}"),
+                   ("Brake p95 [m/s²]", "decel_p95_mps2", "{:.2f}"), ("Cycles / min", "accel_cycles_per_min", "{:.1f}"),
+                   ("TTC min [s]", "min_ttc_s", "{:.2f}"), ("Energy [kJ/km]", "traction_kj_per_km", "{:.0f}"))
 
 
 def rows(path):
@@ -35,6 +41,39 @@ def finish(fig, name):
     fig.tight_layout()
     fig.savefig(OUT / name, dpi=200)
     plt.close(fig)
+
+
+def write_table(name, header, body):
+    """Writes a Markdown table to report/tables/<name>, for the chapter to include."""
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines += ["| " + " | ".join(row) + " |" for row in body]
+    TABLES.mkdir(parents=True, exist_ok=True)
+    (TABLES / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_tables(benchmark_dir):
+    """The three benchmark tables of the results chapter, from the same CSV files as the figures."""
+    modes = ("radar", "camera", "fused")
+    by_range = {(r["mode"], r["range"]): r for r in rows(benchmark_dir / "baseline" / "report" / "by_range.csv")}
+    write_table("estimation-by-range.qd", ["True gap", "Frames", "Radar [m]", "Camera [m]", "Fusion [m]"],
+                [[r.replace("-", " – ") + " m", by_range[("fused", r)]["frames"],
+                  *(f"{number(by_range[(m, r)]['std_m']):.3f}" for m in modes)] for r in RANGES])
+
+    summaries = {c: {r["mode"]: r for r in rows(benchmark_dir / c / "report" / "summary.csv")} for c in CONFIGS}
+    write_table("estimation-by-setting.qd",
+                ["Setting", "RMSE radar [m]", "RMSE camera [m]", "RMSE fusion [m]",
+                 "False warn. camera", "False warn. radar", "False warn. fusion"],
+                [[label,
+                  *(f"{number(summaries[c][m]['gap_rmse_m']):.2f}" for m in modes),
+                  *(summaries[c][m]["false_warnings"] for m in ("camera_raw", "radar", "fused"))]
+                 for label, c in zip(SETTING_LABELS, CONFIGS)])
+
+    body = []
+    for label, config in zip(SETTING_LABELS, CONFIGS):
+        runs = rows(benchmark_dir / config / "report" / "driving.csv")
+        medians = [fmt.format(np.nanmedian([number(r[column]) for r in runs])) for _, column, fmt in DRIVING_COLUMNS]
+        body.append([label, *medians, str(int(sum(number(r["contacts"]) for r in runs)))])
+    write_table("driving-by-setting.qd", ["Setting", *(h for h, _, _ in DRIVING_COLUMNS), "Hits"], body)
 
 
 def estimation_by_range(benchmark_dir):
@@ -133,7 +172,8 @@ def main(argv=None):
     estimation_by_setting(args.benchmark_dir)
     sensor_study_driving(args.benchmark_dir)
     human_vs_system(args.human_dir)
-    print("figures in", OUT)
+    write_tables(args.benchmark_dir)
+    print("figures in", OUT, "tables in", TABLES)
 
 
 if __name__ == "__main__":
