@@ -55,6 +55,7 @@ Examples:
 python -m svs run --scenario slow_jam --seed 1
 python -m svs run --scenario slow_jam --seed 1 --metrics            # + comfort / safety / energy of the drive
 bash scripts/benchmark.sh                                           # all sensor settings, scenarios, seeds
+OUT=outputs/long SECONDS_PER_RUN=300 SEEDS=1 NAMES=baseline bash scripts/benchmark.sh   # long runs of the report
 python -m svs run --scenario fast_cut_in --seed 2 --mode camera --video
 python -m svs -v run --scenario slow_cut_in --seed 1 --no-display   # -v: position of the car cutting in
 python -m svs evaluate outputs/recordings/carla                     # all recordings in a folder
@@ -143,7 +144,7 @@ svs/
 config/                shared JSON config overrides (see its README)
 docs/                  HOW_IT_WORKS.md: short map of the system
 report/                Quarkdown report and its figures
-scripts/               benchmark and long-run scripts, report figures
+scripts/               benchmark script, report figures
 tests/                 offline tests (pytest), fake CARLA; folders mirror svs/
 outputs/               recordings, figures, videos (git-ignored)
 ```
