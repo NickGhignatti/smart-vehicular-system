@@ -83,7 +83,7 @@ def radar_clusters(points, percentile=DEFAULT_PERCENTILE, curvature=0.0, max_clu
     """
     if len(points) == 0:
         return []
-    cartesian: np.ndarray = _to_cartesian(points)
+    cartesian: np.ndarray = to_cartesian(points)
     mask: np.ndarray = _front_corridor_mask(cartesian, curvature=curvature)
     xyz, pts = cartesian[mask], points[mask]
     clusters = []
@@ -99,7 +99,7 @@ def adjacent_lane_objects(points, curvature=0.0, percentile=DEFAULT_PERCENTILE, 
     RadarMeasurements; lateral_m tells the side. The front radar sees them from ~10 m ahead."""
     if len(points) == 0:
         return []
-    xyz = _to_cartesian(points)
+    xyz = to_cartesian(points)
     x, y, z = xyz[:, 0], xyz[:, 1], xyz[:, 2]
     off = y - path_lateral(x, curvature)
     objects = []
@@ -141,7 +141,7 @@ def path_lateral(x, curvature):
     return np.sign(curvature) * y
 
 
-def _to_cartesian(points) -> np.ndarray:
+def to_cartesian(points) -> np.ndarray:
     """
     Converts radar detections from polar to cartesian coordinates.
     """

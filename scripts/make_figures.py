@@ -1,9 +1,12 @@
 """Rebuilds the images of the design and implementation chapters.
 
-Run from the repository root: python report/figures/make_figures.py <folder with a run's .npz and .mp4>
+Run from the repository root: python -m scripts.make_figures [RUNS]
+RUNS holds the .npz and .mp4 of seed 1 of slow_jam, fast_jam and slow_cut_in, made by
+`python -m svs run --scenario NAME --seed 1 --video` (needs CARLA). Without it only the figures
+that need no recording are written, and the other images are left as they are.
 """
 
-import sys
+import argparse
 from pathlib import Path
 
 import cv2
@@ -14,28 +17,27 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
-sys.path.insert(0, ".")
 from svs.config import load_config
 from svs.control.acc import coast_distance, speed_cap
 from svs.data.recording import Recording
 from svs.decision.warning import ForwardCollisionWarning
 from svs.fusion.tracker import TrackEstimate
 from svs.perception.camera_geometry import PinholeCamera
-from svs.perception.radar import _to_cartesian, adjacent_lane_objects, radar_clusters
+from svs.perception.radar import adjacent_lane_objects, radar_clusters, to_cartesian
 from svs.pipeline import replay
 
-OUT = Path(__file__).parent
-RUNS = Path(sys.argv[1])
+OUT = Path(__file__).resolve().parent.parent / "report" / "figures"
+NEW_LEAD_GAP_M = 2.0      # by then the car that cut in is fully ahead of the ego
 CFG = load_config()
 BLUE, ORANGE, GREY, RED = "#2563eb", "#ea580c", "#64748b", "#dc2626"
 
 
-def newest(scenario, suffix):
-    return sorted(RUNS.glob(f"{scenario}_1_*{suffix}"))[-1]
+def newest(runs, scenario, suffix):
+    return sorted(runs.glob(f"{scenario}_1_*{suffix}"))[-1]
 
 
-def video_frames(scenario, indices):
-    video = cv2.VideoCapture(str(newest(scenario, ".mp4")))
+def video_frames(runs, scenario, indices):
+    video = cv2.VideoCapture(str(newest(runs, scenario, ".mp4")))
     frames = []
     for index in indices:
         video.set(cv2.CAP_PROP_POS_FRAMES, index)
@@ -49,20 +51,37 @@ def save(figure, name):
     plt.close(figure)
 
 
-def screenshots():
-    cv2.imwrite(str(OUT / "hud.png"), video_frames("slow_jam", [337])[0])
-    cv2.imwrite(str(OUT / "lead-selection.png"), video_frames("fast_jam", [337])[0])
-    separator = np.full((360, 8, 3), 255, np.uint8)
-    a, b, c = video_frames("slow_cut_in", [787, 1012, 1237])
+def first_neighbour_frame(recording):
+    """Index of the first frame, after the start-up, where the radar sees the lead and a neighbouring lane."""
+    return next(index for index, frame in enumerate(recording.frames)
+                if index >= 300 and radar_clusters(frame.radar_points) and adjacent_lane_objects(frame.radar_points))
+
+
+def cut_in_frames(recording):
+    """Frame indices of the three moments of the cut-in figure: beside the ego, moving in, new lead."""
+    start_s = next(start for start, _, kind in recording.meta.events if kind == "cut_in")
+    beside = round(start_s / recording.meta.dt)
+    gap_m = recording.truth_array("gap_m")
+    # a negative gap is a car in our lane that is still alongside
+    moving_in = beside + int(np.flatnonzero(gap_m[beside:] < 0.0)[0])
+    new_lead = moving_in + int(np.flatnonzero(gap_m[moving_in:] >= NEW_LEAD_GAP_M)[0])
+    return [beside, moving_in, new_lead]
+
+
+def screenshots(runs):
+    for scenario, name in (("slow_jam", "hud.png"), ("fast_jam", "lead-selection.png")):
+        index = first_neighbour_frame(Recording.load(newest(runs, scenario, ".npz")))
+        cv2.imwrite(str(OUT / name), video_frames(runs, scenario, [index])[0])
+    indices = cut_in_frames(Recording.load(newest(runs, "slow_cut_in", ".npz")))
+    a, b, c = video_frames(runs, "slow_cut_in", indices)
+    separator = np.full((a.shape[0], 8, 3), 255, np.uint8)
     cv2.imwrite(str(OUT / "cut-in.png"), np.hstack([a, separator, b, separator, c]))
 
 
-def radar_view():
-    recording = Recording.load(newest("slow_jam", ".npz"))
-    # First frame where the radar sees both the lead and a neighbouring lane.
-    frame = next(f for f in recording.frames[300:]
-                 if radar_clusters(f.radar_points) and adjacent_lane_objects(f.radar_points))
-    xyz = _to_cartesian(frame.radar_points)
+def radar_view(runs):
+    recording = Recording.load(newest(runs, "slow_jam", ".npz"))
+    frame = recording.frames[first_neighbour_frame(recording)]
+    xyz = to_cartesian(frame.radar_points)
     figure, axis = plt.subplots(figsize=(6.4, 4.2))
     axis.add_patch(Rectangle((-1.5, 0), 3.0, 30, color=BLUE, alpha=0.12, label="front corridor (±1.5 m)"))
     axis.scatter(xyz[:, 1], xyz[:, 0], s=6, color=GREY, label="radar points")
@@ -77,10 +96,11 @@ def radar_view():
 
 
 def camera_error():
-    camera = PinholeCamera(640, 360, 60.0, 1.4, -6.0)
+    mount = CFG.camera
+    camera = PinholeCamera(mount.width, mount.height, mount.fov, mount.z, mount.pitch)
     pc = CFG.camera_perception
     distances = np.linspace(3, 45, 100)
-    ground = [camera.ground_distance_sigma(camera.cy + camera.f * np.tan(np.arctan(1.4 / d) - np.radians(6.0)),
+    ground = [camera.ground_distance_sigma(camera.cy + camera.f * np.tan(np.arctan(mount.z / d) + camera.pitch),
                                            pc.sigma_px) for d in distances]
     width = [camera.width_distance_sigma(d, camera.f * pc.car_width_m / d, pc.sigma_px,
                                          pc.sigma_car_width_m, pc.car_width_m) for d in distances]
@@ -94,8 +114,8 @@ def camera_error():
     save(figure, "distance-error.png")
 
 
-def filter_zoom():
-    recording = Recording.load(newest("slow_jam", ".npz"))
+def filter_zoom(runs):
+    recording = Recording.load(newest(runs, "slow_jam", ".npz"))
     results = replay(recording, CFG, "fused")
     window = slice(240, 440)
     t = recording.timestamps()[window] - recording.timestamps()[0]
@@ -143,6 +163,18 @@ def speed_limit():
     save(figure, "coasting.png")
 
 
-if __name__ == "__main__":
-    for build in (screenshots, radar_view, camera_error, filter_zoom, warning_stability, speed_limit):
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("runs", type=Path, nargs="?", help="folder with the recordings and videos")
+    runs = parser.parse_args(argv).runs
+    for build in (camera_error, warning_stability, speed_limit):
         build()
+    if runs is None:
+        print("no recordings folder: screenshots, radar view and filter zoom left as they are")
+        return
+    for build in (screenshots, radar_view, filter_zoom):
+        build(runs)
+
+
+if __name__ == "__main__":
+    main()
