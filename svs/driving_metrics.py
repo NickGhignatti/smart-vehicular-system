@@ -65,7 +65,8 @@ def _accel_vs_lead(recording):
 def comfort_metrics(recording, cfg):
     dt = recording.meta.dt
     speed, accel = _speed_accel(recording)
-    gap, _ = _gap_and_ttc(recording)
+    end = _frames_before_contact(recording)
+    gap = _gap_and_ttc(recording)[0][:end]
     gap = gap[~np.isnan(gap)]
     out = {"mean_gap_m": float(gap.mean()) if len(gap) else math.nan,
            "accel_vs_lead": _accel_vs_lead(recording)}
@@ -76,8 +77,8 @@ def comfort_metrics(recording, cfg):
     # A cycle is one switch from accelerating to braking.
     phases = np.sign(accel[np.abs(accel) > CYCLE_ACCEL_MPS2])
     cycles = int(np.sum((phases[:-1] > 0) & (phases[1:] < 0)))
-    brake = np.array([f.brake for f in recording], dtype=float)
-    brake_moving = brake[np.array([f.ego_speed_mps for f in recording]) > MOVING_MPS]
+    brake = np.array([f.brake for f in recording], dtype=float)[:end]
+    brake_moving = brake[np.array([f.ego_speed_mps for f in recording])[:end] > MOVING_MPS]
     known = len(brake_moving) and not np.isnan(brake_moving).any()
     return {
         **out,
