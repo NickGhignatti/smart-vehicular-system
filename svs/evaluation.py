@@ -14,10 +14,10 @@ Warning metrics, event based:
 - a critical episode with no warning overlapping it (+- tolerance) is MISSED;
 - latency = warning start - episode start for detected episodes (negative = early).
 
-Contacts: the number of collisions of the ego with the lead in the recording (collision
-sensor, or ground-truth gap <= CONTACT_GAP_M for recordings without one). A replay keeps the ego
-motion of the recorded run, so contacts are the same for every mode; a critical episode that ends
-in a contact is the one a missed warning costs most.
+Contacts: the number of times the ego collision sensor fired, whatever it hit (a contiguous run
+of frames counts once). A replay keeps the ego motion of the recorded run, so contacts are the
+same for every mode; a critical episode that ends in a contact is the one a missed warning costs
+most.
 """
 
 import math
@@ -31,7 +31,6 @@ MAX_RANGE_M = 50.0
 RANGE_BINS_M = ((0.0, 1.5), (1.5, 3.0), (3.0, 5.0), (5.0, MAX_RANGE_M))
 CENTRED_LATERAL_M = 1.0      # a lead further off our heading is a car changing lane: who "the lead" is, is unclear
 MIN_EPISODE_S = 0.2
-CONTACT_GAP_M = 0.1
 
 
 def segments(mask, t):
@@ -43,6 +42,11 @@ def segments(mask, t):
     edges = np.diff(np.concatenate([[0], mask.astype(int), [0]]))
     starts, ends = np.where(edges == 1)[0], np.where(edges == -1)[0]
     return [(float(t[s]), float(t[e - 1] + dt)) for s, e in zip(starts, ends)]
+
+
+def contact_mask(recording):
+    """Per frame: did the ego collision sensor fire. A small gap is not a contact: nothing was touched."""
+    return np.array([f.collision for f in recording], dtype=bool)
 
 
 def warning_metrics(active, gt_ttc, t, cfg):
@@ -138,8 +142,7 @@ def series(recording, results):
         "ttc": arr(lambda r: r.warning.ttc_s),
         "warning": np.array([r.warning.active for r in results], dtype=bool),
         "radar_only": np.array([r.estimate.radar_only for r in results], dtype=bool),
-        "contact": np.array([f.collision for f in recording], dtype=bool)
-                   | (np.nan_to_num(recording.truth_array("gap_m"), nan=np.inf) <= CONTACT_GAP_M),
+        "contact": contact_mask(recording),
     }
 
 

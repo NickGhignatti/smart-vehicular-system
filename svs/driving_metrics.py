@@ -10,7 +10,7 @@ import math
 
 import numpy as np
 
-from svs.evaluation import segments
+from svs.evaluation import contact_mask, segments
 
 SMOOTHING_S = 0.5            # moving average on the speed: CARLA physics shakes from frame to frame
 CYCLE_ACCEL_MPS2 = 0.2       # smaller accelerations are neither "accelerating" nor "braking"
@@ -32,7 +32,7 @@ def _smooth_and_derive(speed, dt):
 
 
 def _frames_before_contact(recording):
-    hits = np.flatnonzero([f.collision for f in recording])
+    hits = np.flatnonzero(contact_mask(recording))
     return int(hits[0]) if len(hits) else len(recording)
 
 
@@ -94,7 +94,7 @@ def safety_metrics(recording, cfg):
     _, ttc = _gap_and_ttc(recording)
     pedals_known = any(not math.isnan(f.brake) for f in recording)
     return {
-        "contacts": len(segments([f.collision for f in recording], t)),
+        "contacts": len(segments(contact_mask(recording), t)),
         "min_ttc_s": float(ttc.min()) if len(ttc) else math.inf,
         "time_critical_s": float(np.sum(ttc < cfg.warning.label_ttc_s) * recording.meta.dt),
         "safety_brakes": len(segments([f.safety_brake for f in recording], t)) if pedals_known else math.nan,
