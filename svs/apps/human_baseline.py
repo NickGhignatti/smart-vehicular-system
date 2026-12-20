@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 
 from svs.apps.evaluate import write_csv
 from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta
-from svs import driving_metrics as metrics
+from svs.driving_metrics import driving_metrics
 
 FT_TO_M = 0.3048
 DT_S = 0.1                       # NGSIM frame rate
@@ -102,7 +102,7 @@ def human_rows(paths, cfg):
         for recording in stop_and_go_windows(read_vehicles(path)):
             meta = recording.meta
             rows.append({"recording": f"{meta.scenario}_{meta.seed}", "scenario": meta.scenario,
-                         **metrics.driving_metrics(recording, cfg)})
+                         **driving_metrics(recording, cfg, SMOOTHING_S)})
     return rows
 
 
@@ -129,13 +129,12 @@ def plot_comparison(human, ours, path):
 
 
 def our_rows(paths, cfg):
-    return [{"recording": path.stem, **metrics.driving_metrics(Recording.load(path), cfg)} for path in paths]
+    return [{"recording": path.stem, **driving_metrics(Recording.load(path), cfg, SMOOTHING_S)} for path in paths]
 
 
 def run(cfg, ngsim_paths, our_paths, out_dir):
     """Score the NGSIM windows and our recordings with the same metrics; write both csv files and the plot."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    metrics.SMOOTHING_S = SMOOTHING_S      # the same smoothing for both, whatever the module default is
     rows, ours = human_rows(ngsim_paths, cfg), our_rows(our_paths, cfg)
     write_csv(rows, out_dir / "human_driving.csv")
     write_csv(ours, out_dir / "system_driving.csv")

@@ -3,7 +3,7 @@
 Everything is computed from the recorded speed, pedals, collision sensor and ground truth, the
 same way for every run. Comfort and energy stop at the first contact (the runner then slams
 the brake and stays put). A negative gap is a car alongside, not a lead: it is ignored.
-Add a metric to its group; add a group to METRIC_GROUPS.
+Add a metric to its group; add a group to `driving_metrics`.
 """
 
 import math
@@ -22,8 +22,8 @@ MASS_KG, ROLLING_COEFFICIENT, DRAG_AREA_M2 = 1850.0, 0.010, 0.51
 GRAVITY_MPS2, AIR_DENSITY_KGPM3 = 9.81, 1.2
 
 
-def _smooth_and_derive(speed, dt):
-    width = max(1, int(round(SMOOTHING_S / dt)))
+def _smooth_and_derive(speed, dt, smoothing_s):
+    width = max(1, int(round(smoothing_s / dt)))
     if len(speed) <= width:
         return speed[:0], speed[:0]
     padded = np.pad(speed, (width // 2, width - 1 - width // 2), mode="edge")
@@ -36,10 +36,10 @@ def _frames_before_contact(recording):
     return int(hits[0]) if len(hits) else len(recording)
 
 
-def _speed_accel(recording):
+def _speed_accel(recording, smoothing_s):
     """Smoothed ego speed and its derivative, up to the first contact."""
     speed = np.array([f.ego_speed_mps for f in recording], dtype=float)
-    return _smooth_and_derive(speed[:_frames_before_contact(recording)], recording.meta.dt)
+    return _smooth_and_derive(speed[:_frames_before_contact(recording)], recording.meta.dt, smoothing_s)
 
 
 def _gap_and_ttc(recording):
@@ -49,27 +49,27 @@ def _gap_and_ttc(recording):
     return np.where(ahead, gap, np.nan), np.where(ahead, ttc, math.inf)
 
 
-def _accel_vs_lead(recording):
+def _accel_vs_lead(recording, smoothing_s):
     """RMS acceleration of the ego over the lead's: below 1 the ego damps the queue wave."""
     dt, end = recording.meta.dt, _frames_before_contact(recording)
     gap = _gap_and_ttc(recording)[0][:end]
     speeds = [np.array([f.ego_speed_mps for f in recording], dtype=float)[:end],
               recording.truth_array("lead_speed_mps")[:end]]
     new_lead = np.flatnonzero(~(np.abs(np.diff(gap)) < NEW_LEAD_JUMP_M)) + 1      # also where there is no lead
-    ego, lead = ([_smooth_and_derive(part, dt)[1] for part in np.split(speed, new_lead)] for speed in speeds)
+    ego, lead = ([_smooth_and_derive(part, dt, smoothing_s)[1] for part in np.split(speed, new_lead)] for speed in speeds)
     ego, lead = np.concatenate(ego), np.concatenate(lead)
     lead_rms = np.sqrt(np.mean(lead ** 2)) if len(lead) else 0.0
     return float(np.sqrt(np.mean(ego ** 2)) / lead_rms) if lead_rms > CYCLE_ACCEL_MPS2 else math.nan
 
 
-def comfort_metrics(recording, cfg):
+def comfort_metrics(recording, smoothing_s):
     dt = recording.meta.dt
-    speed, accel = _speed_accel(recording)
+    speed, accel = _speed_accel(recording, smoothing_s)
     end = _frames_before_contact(recording)
     gap = _gap_and_ttc(recording)[0][:end]
     gap = gap[~np.isnan(gap)]
     out = {"mean_gap_m": float(gap.mean()) if len(gap) else math.nan,
-           "accel_vs_lead": _accel_vs_lead(recording)}
+           "accel_vs_lead": _accel_vs_lead(recording, smoothing_s)}
     if len(speed) < 2:
         return {**out, "jerk_rms_mps3": math.nan, "decel_p95_mps2": math.nan,
                 "accel_cycles_per_min": math.nan, "brake_moving_pct": math.nan}
@@ -101,10 +101,10 @@ def safety_metrics(recording, cfg):
     }
 
 
-def energy_metrics(recording, cfg):
+def energy_metrics(recording, smoothing_s):
     """Energy at the wheels of a real car driving the recorded speed: for comparisons, not litres."""
     dt = recording.meta.dt
-    speed, accel = _speed_accel(recording)
+    speed, accel = _speed_accel(recording, smoothing_s)
     distance = float(np.sum(speed) * dt)
     if distance < MIN_DISTANCE_M:
         return {"distance_m": distance, "traction_kj_per_km": math.nan, "braked_kj_per_km": math.nan}
@@ -118,9 +118,6 @@ def energy_metrics(recording, cfg):
     }
 
 
-METRIC_GROUPS = {"comfort": comfort_metrics, "safety": safety_metrics, "energy": energy_metrics}
-
-
 def driving_row(recording, cfg):
     """One table row: which run (scenario, sensors) and its driving metrics."""
     meta = recording.meta
@@ -130,9 +127,7 @@ def driving_row(recording, cfg):
             **driving_metrics(recording, cfg)}
 
 
-def driving_metrics(recording, cfg):
-    """All the groups of one recording as a flat dict; cfg: AppConfig."""
-    out = {}
-    for group in METRIC_GROUPS.values():
-        out.update(group(recording, cfg))
-    return out
+def driving_metrics(recording, cfg, smoothing_s=SMOOTHING_S):
+    """All the groups of one recording as a flat dict; cfg: AppConfig, smoothing_s: speed averaging window."""
+    return {**comfort_metrics(recording, smoothing_s), **safety_metrics(recording, cfg),
+            **energy_metrics(recording, smoothing_s)}
