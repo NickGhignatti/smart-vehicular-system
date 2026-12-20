@@ -30,8 +30,12 @@ NAN_POSE = (math.nan, math.nan, math.nan)
 
 
 def time_to_collision(gap_m, range_rate_mps, min_closing_mps=0.1):
-    """TTC = gap / closing speed while closing (negative range-rate), otherwise infinite."""
-    if range_rate_mps < -min_closing_mps:
+    """TTC = gap / closing speed while closing (negative range-rate), otherwise infinite.
+
+    A negative gap (a car partly alongside) is not a lead ahead, so it gets infinite TTC too;
+    the frame still counts as a contact where the gap is checked directly.
+    """
+    if gap_m >= 0.0 and range_rate_mps < -min_closing_mps:
         return gap_m / -range_rate_mps
     return math.inf
 

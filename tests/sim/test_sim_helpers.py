@@ -56,6 +56,7 @@ def test_time_to_collision():
     assert time_to_collision(20.0, -4.0) == 5.0
     assert time_to_collision(20.0, 1.0) == math.inf     # opening: no collision
     assert time_to_collision(20.0, -0.05) == math.inf   # tiny closing speed treated as none
+    assert time_to_collision(-0.5, -1.0) == math.inf    # lead partly alongside: not ahead
 
 
 def fake_vehicle(x, speed, half_length=2.0):
