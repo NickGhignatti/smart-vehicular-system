@@ -8,9 +8,11 @@ import pytest
 from svs.config import load_config
 from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta
 from svs.driving_metrics import driving_metrics
+from svs.evaluation import evaluate_recording
 
 CFG = load_config()
 DT = 0.05
+CAMERA = {"width": 640, "height": 360, "fov": 60.0, "pitch": -6.0}
 
 
 def drive(speeds, brake=0.0, gaps=None, rates=None, collisions=(), safety=(), lead=0.0):
@@ -20,7 +22,7 @@ def drive(speeds, brake=0.0, gaps=None, rates=None, collisions=(), safety=(), le
     gaps = np.broadcast_to(10.0 if gaps is None else gaps, n)
     rates = np.broadcast_to(0.0 if rates is None else rates, n)
     leads = np.broadcast_to(lead, n)
-    recording = Recording(RecordingMeta("synthetic", "test", 1, DT, {}, 1.4, 0.6, 0.4))
+    recording = Recording(RecordingMeta("synthetic", "test", 1, DT, CAMERA, 1.4, 0.6, 0.4))
     for i, speed in enumerate(speeds):
         truth = LeadTruth(float(gaps[i]), 0.0, float(rates[i]), float(speed), float(leads[i]))
         recording.append(FrameData(i, i * DT, float(speed), [], np.empty((0, 4)), truth, collision=i in collisions,
@@ -68,6 +70,14 @@ def test_safety_counts_contacts_close_calls_and_safety_brakes():
     assert m["min_ttc_s"] == pytest.approx(2.0)
     assert m["time_critical_s"] == pytest.approx(2.0)
     assert m["safety_brakes"] == 2
+
+
+@pytest.mark.parametrize("collisions, expected", [((), 0), ({80, 81}, 1)])
+def test_both_tables_count_a_contact_only_when_the_sensor_fires(collisions, expected):
+    gaps = np.where(np.arange(100) < 50, -0.5, 0.08)      # alongside, then stopped 8 cm behind
+    recording = drive(np.zeros(100), gaps=gaps, collisions=collisions)
+    rows, _ = evaluate_recording(recording, CFG, modes=("fused",))
+    assert rows[0]["contacts"] == driving_metrics(recording, CFG)["contacts"] == expected
 
 
 def test_a_car_alongside_is_not_a_gap_to_the_lead():
