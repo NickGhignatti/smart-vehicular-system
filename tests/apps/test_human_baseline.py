@@ -53,6 +53,17 @@ def test_command_writes_csv_and_plot_for_both_sides(tmp_path):
     assert sorted(p.name for p in out.iterdir()) == ["human_driving.csv", "human_vs_system.png", "system_driving.csv"]
 
 
+def test_command_without_any_window_stops_with_a_message_and_writes_nothing(tmp_path):
+    write_ngsim(tmp_path / "b.csv", np.full(int(WINDOW_S / DT_S), 20.0))
+    following_recording().save(tmp_path / "following.npz")
+
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit, match="No stop-and-go window"):
+        main(["human-baseline", str(tmp_path), str(tmp_path / "b.csv"), "--out", str(out)])
+
+    assert not out.exists()
+
+
 def test_command_scores_our_runs_over_one_second_and_leaves_the_default_alone(tmp_path):
     recording = Recording(make_meta(dt=0.05))
     for i in range(400):
