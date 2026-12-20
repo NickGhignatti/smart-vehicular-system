@@ -1,12 +1,15 @@
 import csv
 
 import numpy as np
+import pytest
 
 from svs import driving_metrics
 from svs.__main__ import main
 
 from svs.apps.human_baseline import FT_TO_M, WINDOW_S, DT_S, read_vehicles, stop_and_go_windows
-from tests.synthetic import following_recording
+from svs.config import load_config
+from svs.data.recording import FrameData, LeadTruth, Recording
+from tests.synthetic import following_recording, make_meta
 
 
 def write_ngsim(path, leader_speed_mps, gap_m=5.0, length_m=4.5):
@@ -39,8 +42,7 @@ def test_free_flowing_traffic_is_not_a_window(tmp_path):
     assert list(stop_and_go_windows(read_vehicles(tmp_path / "b.csv"))) == []
 
 
-def test_command_writes_csv_and_plot_for_both_sides(tmp_path, monkeypatch):
-    monkeypatch.setattr(driving_metrics, "SMOOTHING_S", driving_metrics.SMOOTHING_S)   # the command changes it
+def test_command_writes_csv_and_plot_for_both_sides(tmp_path):
     frames = int(WINDOW_S / DT_S)
     write_ngsim(tmp_path / "a.csv", np.where(np.arange(frames) < frames // 2, 0.0, 3.0))
     following_recording().save(tmp_path / "following.npz")
@@ -49,3 +51,21 @@ def test_command_writes_csv_and_plot_for_both_sides(tmp_path, monkeypatch):
     assert main(["human-baseline", str(tmp_path), str(tmp_path / "a.csv"), "--out", str(out)]) == 0
 
     assert sorted(p.name for p in out.iterdir()) == ["human_driving.csv", "human_vs_system.png", "system_driving.csv"]
+
+
+def test_command_scores_our_runs_over_one_second_and_leaves_the_default_alone(tmp_path):
+    recording = Recording(make_meta(dt=0.05))
+    for i in range(400):
+        speed = 5.0 + np.sin(2 * np.pi * i * 0.05 / 2.0)             # a 2 s wave: the window changes the jerk
+        recording.append(FrameData(i, i * 0.05, speed, [], np.empty((0, 4)), LeadTruth(10.0, 0.0, 0.0, speed, speed)))
+    recording.save(tmp_path / "wave.npz")
+    write_ngsim(tmp_path / "a.csv", np.zeros(int(WINDOW_S / DT_S)))
+
+    main(["human-baseline", str(tmp_path), str(tmp_path / "a.csv"), "--out", str(tmp_path / "out")])
+
+    with open(tmp_path / "out" / "system_driving.csv", newline="") as handle:
+        jerk = float(next(csv.DictReader(handle))["jerk_rms_mps3"])
+    cfg = load_config()
+    assert jerk == pytest.approx(driving_metrics.driving_metrics(recording, cfg, smoothing_s=1.0)["jerk_rms_mps3"], abs=1e-3)
+    assert jerk != pytest.approx(driving_metrics.driving_metrics(recording, cfg)["jerk_rms_mps3"], abs=1e-2)
+    assert driving_metrics.SMOOTHING_S == 0.5
