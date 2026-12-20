@@ -24,20 +24,11 @@ from typing import Optional
 
 import numpy as np
 
+from svs.decision.warning import time_to_collision
 from svs.perception.detector import Detection
 
+TRUTH_MIN_CLOSING_MPS = 0.1
 NAN_POSE = (math.nan, math.nan, math.nan)
-
-
-def time_to_collision(gap_m, range_rate_mps, min_closing_mps=0.1):
-    """TTC = gap / closing speed while closing (negative range-rate), otherwise infinite.
-
-    A negative gap (a car partly alongside) is not a lead ahead, so it gets infinite TTC too;
-    the frame still counts as a contact where the gap is checked directly.
-    """
-    if gap_m >= 0.0 and range_rate_mps < -min_closing_mps:
-        return gap_m / -range_rate_mps
-    return math.inf
 
 
 @dataclass(frozen=True)
@@ -47,7 +38,13 @@ class LeadTruth:
     range_rate_mps: float  # d(gap)/dt: negative = closing in, positive = opening
     ego_speed_mps: float
     lead_speed_mps: float
-    ttc_s: float
+
+    @property
+    def ttc_s(self):
+        """Infinite for a negative gap: a car partly alongside is not a lead ahead."""
+        if self.gap_m < 0.0:
+            return math.inf
+        return time_to_collision(self.gap_m, -self.range_rate_mps, TRUTH_MIN_CLOSING_MPS)
 
 
 @dataclass
@@ -182,7 +179,7 @@ class Recording:
                 if not math.isnan(gap):
                     rate = float(z["gt_range_rate"][i])
                     truth = LeadTruth(gap, float(z["gt_lateral"][i]), rate, float(z["gt_ego_speed"][i]),
-                                      float(z["gt_lead_speed"][i]), time_to_collision(gap, rate))
+                                      float(z["gt_lead_speed"][i]))
                 frames.append(FrameData(int(z["frame"][i]), float(z["timestamp"][i]), float(z["ego_speed"][i]),
                                         dets, radar[ri[i]:ri[i + 1]].astype(np.float64), truth,
                                         float(yaw_rate[i]), tuple(float(v) for v in ego_pose[i]),

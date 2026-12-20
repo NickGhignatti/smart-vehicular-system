@@ -16,7 +16,7 @@ from tests.synthetic import make_meta
 def test_recording_roundtrip(tmp_path):
     rec = Recording(make_meta(events=[[1.0, 2.0, "cut_in"]]))
     rec.append(FrameData(1, 0.0, 5.0, [Detection((1, 2, 3, 4), 0.9, "car")],
-                         np.array([[10.0, 0.1, 0.0, -1.0]]), LeadTruth(9.0, 0.1, -1.0, 5.0, 4.0, 9.0)))
+                         np.array([[10.0, 0.1, 0.0, -1.0]]), LeadTruth(9.0, 0.1, -1.0, 5.0, 4.0)))
     rec.append(FrameData(2, 0.05, 5.0, [], np.empty((0, 4)), None))
     loaded = Recording.load(rec.save(tmp_path / "r.npz"))
     assert loaded.meta == rec.meta

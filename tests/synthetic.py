@@ -4,7 +4,7 @@ import itertools
 
 import numpy as np
 
-from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta, time_to_collision
+from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta
 from svs.perception.camera_geometry import PinholeCamera
 from svs.perception.detector import Detection
 
@@ -55,6 +55,6 @@ def following_recording(seconds=25.0, dt=0.05, ego_speed=5.0):
         gap, rate = 15.0 + 5.0 * np.sin(0.4 * t), 2.0 * np.cos(0.4 * t)
         points = np.column_stack([np.full(10, gap + 0.4), np.linspace(-0.03, 0.03, 10),
                                   np.linspace(-0.01, 0.01, 10), np.full(10, rate)])
-        truth = LeadTruth(gap, 0.0, rate, ego_speed, ego_speed + rate, time_to_collision(gap, rate))
+        truth = LeadTruth(gap, 0.0, rate, ego_speed, ego_speed + rate)
         recording.append(FrameData(i, round(t, 6), ego_speed, [car_detection(CAMERA, gap + 0.6)], points, truth))
     return recording

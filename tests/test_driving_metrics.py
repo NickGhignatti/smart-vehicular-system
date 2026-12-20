@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from svs.config import load_config
-from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta, time_to_collision
+from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta
 from svs.driving_metrics import driving_metrics
 
 CFG = load_config()
@@ -22,8 +22,7 @@ def drive(speeds, brake=0.0, gaps=None, rates=None, collisions=(), safety=(), le
     leads = np.broadcast_to(lead, n)
     recording = Recording(RecordingMeta("synthetic", "test", 1, DT, {}, 1.4, 0.6, 0.4))
     for i, speed in enumerate(speeds):
-        truth = LeadTruth(float(gaps[i]), 0.0, float(rates[i]), float(speed), float(leads[i]),
-                          time_to_collision(float(gaps[i]), float(rates[i])))
+        truth = LeadTruth(float(gaps[i]), 0.0, float(rates[i]), float(speed), float(leads[i]))
         recording.append(FrameData(i, i * DT, float(speed), [], np.empty((0, 4)), truth, collision=i in collisions,
                                    throttle=0.0, brake=float(brakes[i]), safety_brake=i in safety))
     return recording

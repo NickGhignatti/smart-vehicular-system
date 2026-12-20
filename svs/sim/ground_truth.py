@@ -2,7 +2,7 @@
 
 import math
 
-from svs.data.recording import LeadTruth, time_to_collision
+from svs.data.recording import LeadTruth
 
 
 def _dot(a, b):
@@ -36,7 +36,6 @@ def lead_truth(ego, lead):
         range_rate_mps=range_rate,
         ego_speed_mps=speed_mps(ego),
         lead_speed_mps=speed_mps(lead),
-        ttc_s=time_to_collision(gap, range_rate),
     )
 
 
@@ -110,5 +109,4 @@ def route_lead_truth(ego, vehicle, route_xy, lane_half_width_m=1.75):
         range_rate_mps=range_rate,
         ego_speed_mps=speed_mps(ego),
         lead_speed_mps=speed_mps(vehicle),
-        ttc_s=time_to_collision(gap, range_rate),
     )
