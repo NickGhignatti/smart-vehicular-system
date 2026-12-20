@@ -7,7 +7,7 @@ import carla
 import pytest
 
 from svs.apps.common import bumper_offset
-from svs.data.recording import time_to_collision
+from svs.data.recording import LeadTruth
 from svs.sim.ground_truth import lead_truth, nearest_lead_truth
 from svs.sim.sensors import SensorSync, radar_to_array
 
@@ -52,11 +52,15 @@ def test_radar_to_array_column_order():
     assert radar_to_array([]).shape == (0, 4)
 
 
-def test_time_to_collision():
-    assert time_to_collision(20.0, -4.0) == 5.0
-    assert time_to_collision(20.0, 1.0) == math.inf     # opening: no collision
-    assert time_to_collision(20.0, -0.05) == math.inf   # tiny closing speed treated as none
-    assert time_to_collision(-0.5, -1.0) == math.inf    # lead partly alongside: not ahead
+def test_truth_time_to_collision():
+    def ttc(gap_m, range_rate_mps):
+        return LeadTruth(gap_m, 0.0, range_rate_mps, 0.0, 0.0).ttc_s
+
+    assert ttc(20.0, -4.0) == 5.0
+    assert ttc(20.0, -0.25) == 80.0          # truth counts slower closing than the warning does
+    assert ttc(20.0, 1.0) == math.inf        # opening: no collision
+    assert ttc(20.0, -0.05) == math.inf      # tiny closing speed treated as none
+    assert ttc(-0.5, -1.0) == math.inf       # lead partly alongside: not ahead
 
 
 def fake_vehicle(x, speed, half_length=2.0):

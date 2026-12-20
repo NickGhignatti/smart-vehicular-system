@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from svs.apps.evaluate import write_csv
-from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta, time_to_collision
+from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta
 from svs import driving_metrics as metrics
 
 FT_TO_M = 0.3048
@@ -75,7 +75,7 @@ def window_recording(follower_rows, leader_rows, location, vehicle):
         gap = lead[1] - own[1] - lead[2]
         rate = lead[3] - own[3]
         truth = LeadTruth(gap_m=gap, lateral_m=0.0, range_rate_mps=rate, ego_speed_mps=own[3],
-                          lead_speed_mps=lead[3], ttc_s=time_to_collision(gap, rate) if gap > 0 else 0.0)
+                          lead_speed_mps=lead[3])
         frames.append(FrameData(frame=k, timestamp=k * DT_S, ego_speed_mps=own[3], detections=[],
                                 radar_points=np.zeros((0, 4)), truth=truth))
     meta = RecordingMeta(source="ngsim", scenario=location, seed=vehicle, dt=DT_S, camera={},
