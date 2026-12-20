@@ -82,6 +82,14 @@ def test_comfort_and_energy_stop_at_the_first_contact():
     assert m["distance_m"] == pytest.approx(50.0) and m["jerk_rms_mps3"] == pytest.approx(0.0, abs=1e-9)
 
 
+def test_mean_gap_and_brake_time_stop_at_the_first_contact():
+    after = np.arange(200) >= 100
+    m = driving_metrics(drive(np.full(200, 5.0), brake=np.where(after, 1.0, 0.0),
+                              gaps=np.where(after, 0.0, 10.0), collisions={100}), CFG)
+    assert m["mean_gap_m"] == pytest.approx(10.0)
+    assert m["brake_moving_pct"] == 0.0
+
+
 def test_energy_at_constant_speed_is_the_road_load():
     # 1850 kg, rolling 0.010, drag area 0.51 m2 at 10 m/s: 181.5 N + 30.6 N = 212 N -> 212 kJ per km
     m = driving_metrics(drive(np.full(400, 10.0)), CFG)
