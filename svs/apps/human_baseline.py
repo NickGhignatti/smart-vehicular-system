@@ -134,8 +134,11 @@ def our_rows(paths, cfg):
 
 def run(cfg, ngsim_paths, our_paths, out_dir):
     """Score the NGSIM windows and our recordings with the same metrics; write both csv files and the plot."""
+    rows = human_rows(ngsim_paths, cfg)
+    if not rows:
+        raise SystemExit(f"No stop-and-go window of {WINDOW_S:.0f} s found in {ngsim_paths}")
     out_dir.mkdir(parents=True, exist_ok=True)
-    rows, ours = human_rows(ngsim_paths, cfg), our_rows(our_paths, cfg)
+    ours = our_rows(our_paths, cfg)
     write_csv(rows, out_dir / "human_driving.csv")
     write_csv(ours, out_dir / "system_driving.csv")
     plot_comparison(rows, ours, out_dir / "human_vs_system.png")
