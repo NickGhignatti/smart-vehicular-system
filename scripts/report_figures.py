@@ -20,11 +20,19 @@ CONFIGS = ("baseline", "camera_320", "camera_1280", "radar_1500", "radar_24000")
 CONFIG_LABELS = ("baseline\n640x360, 6000 pts/s", "camera\n320x180", "camera\n1280x720", "radar\n1500 pts/s", "radar\n24000 pts/s")
 COLORS = {"radar": "#0072B2", "camera": "#E69F00", "fused": "#009E73"}   # Okabe-Ito, colour-blind safe
 RANGES = ("0-1.5", "1.5-3", "3-5", "5-50")
+SCENARIO_LABELS = {"slow_jam": "slow jam", "slow_cut_in": "slow cut-in", "fast_jam": "fast jam", "fast_cut_in": "fast cut-in"}
 SETTING_LABELS = ("Baseline", "Camera 320×180", "Camera 1280×720", "Radar 1500 pts/s", "Radar 24000 pts/s")
 # (table header, driving.csv column, number format); each cell is the median over the runs of one setting
 DRIVING_COLUMNS = (("Jerk [m/s³]", "jerk_rms_mps3", "{:.2f}"), ("Ego / lead acc.", "accel_vs_lead", "{:.2f}"),
                    ("Brake p95 [m/s²]", "decel_p95_mps2", "{:.2f}"), ("Cycles / min", "accel_cycles_per_min", "{:.1f}"),
                    ("TTC min [s]", "min_ttc_s", "{:.2f}"), ("Energy [kJ/km]", "traction_kj_per_km", "{:.0f}"))
+
+# (table header, human_driving.csv column, number format) of the human comparison table
+HUMAN_COLUMNS = (("Jerk [m/s³]", "jerk_rms_mps3", "{:.2f}"), ("Brake p95 [m/s²]", "decel_p95_mps2", "{:.2f}"),
+                 ("Cycles / min", "accel_cycles_per_min", "{:.1f}"), ("Mean gap [m]", "mean_gap_m", "{:.1f}"),
+                 ("TTC min [s]", "min_ttc_s", "{:.2f}"), ("Time TTC < 2.5 s [s]", "time_critical_s", "{:.1f}"),
+                 ("Traction [kJ/km]", "traction_kj_per_km", "{:.0f}"), ("Braked [kJ/km]", "braked_kj_per_km", "{:.0f}"))
+SLOW_WINDOW_MAX_M = 70     # windows this short match the speed of our queue
 
 
 def rows(path):
@@ -43,12 +51,61 @@ def finish(fig, name):
     plt.close(fig)
 
 
-def write_table(name, header, body):
-    """Writes a Markdown table to report/tables/<name>, for the chapter to include."""
+def write_table(name, header, body, caption, table_id):
+    """Writes a Markdown table to report/tables/<name>, for the chapter to include.
+
+    The caption and its id go in the same file: Quarkdown only attaches a caption
+    written right under the table, so one left in the chapter after .include is plain text.
+    """
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     lines += ["| " + " | ".join(row) + " |" for row in body]
+    lines.append(f'"{caption}" {{#{table_id}}}')
     TABLES.mkdir(parents=True, exist_ok=True)
     (TABLES / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def scenario_rows(runs):
+    """One table row per scenario, from driving.csv rows: run count, median jerk and minimum TTC,
+    runs with a contact, total contacts and total safety brakes. Scenarios with no run are left out."""
+    body = []
+    for scenario, label in SCENARIO_LABELS.items():
+        group = [r for r in runs if r["scenario"] == scenario]
+        if not group:
+            continue
+        contacts = [int(number(r["contacts"])) for r in group]
+        body.append([label, str(len(group)),
+                     f"{np.nanmedian([number(r['jerk_rms_mps3']) for r in group]):.2f}",
+                     f"{np.nanmedian([number(r['min_ttc_s']) for r in group]):.2f}",
+                     str(sum(c > 0 for c in contacts)), str(sum(contacts)),
+                     str(int(np.nansum([number(r["safety_brakes"]) for r in group])))])
+    return body
+
+
+def quartile_cell(values, number_format):
+    """'median (first quartile – third quartile)' of the values, nan ignored."""
+    low, median, high = np.nanpercentile([number(v) for v in values], [25, 50, 75])
+    return f"{number_format.format(median)} ({number_format.format(low)} – {number_format.format(high)})"
+
+
+def slow_windows(human):
+    return [r for r in human if number(r["distance_m"]) <= SLOW_WINDOW_MAX_M]
+
+
+def human_rows(human, system):
+    """One row per metric: all human windows, the slow ones, our runs.
+    Energy of the slow windows is left out: they cover too few metres to measure it."""
+    slow = slow_windows(human)
+    return [[header, quartile_cell([r[column] for r in human], number_format),
+             "—" if column.endswith("_kj_per_km") else quartile_cell([r[column] for r in slow], number_format),
+             quartile_cell([r[column] for r in system], number_format)]
+            for header, column, number_format in HUMAN_COLUMNS]
+
+
+def write_human_table(human_dir):
+    human, system = rows(human_dir / "human_driving.csv"), rows(human_dir / "system_driving.csv")
+    write_table("human-vs-system.qd", ["Metric", "Humans, all", "Humans, slow", "Our system"], human_rows(human, system),
+                f"Median (quartiles): NGSIM drivers ({len(human)} and {len(slow_windows(human))} windows)"
+                f" and our {len(system)} baseline runs", "tab-human")
 
 
 def write_tables(benchmark_dir):
@@ -57,7 +114,8 @@ def write_tables(benchmark_dir):
     by_range = {(r["mode"], r["range"]): r for r in rows(benchmark_dir / "baseline" / "report" / "by_range.csv")}
     write_table("estimation-by-range.qd", ["True gap", "Frames", "Radar [m]", "Camera [m]", "Fusion [m]"],
                 [[r.replace("-", " – ") + " m", by_range[("fused", r)]["frames"],
-                  *(f"{number(by_range[(m, r)]['std_m']):.3f}" for m in modes)] for r in RANGES])
+                  *(f"{number(by_range[(m, r)]['std_m']):.3f}" for m in modes)] for r in RANGES],
+                "Standard deviation of the gap error by distance, baseline setting", "tab-range")
 
     summaries = {c: {r["mode"]: r for r in rows(benchmark_dir / c / "report" / "summary.csv")} for c in CONFIGS}
     write_table("estimation-by-setting.qd",
@@ -66,14 +124,23 @@ def write_tables(benchmark_dir):
                 [[label,
                   *(f"{number(summaries[c][m]['gap_rmse_m']):.2f}" for m in modes),
                   *(summaries[c][m]["false_warnings"] for m in ("camera_raw", "radar", "fused"))]
-                 for label, c in zip(SETTING_LABELS, CONFIGS)])
+                 for label, c in zip(SETTING_LABELS, CONFIGS)],
+                "Gap error and false warnings by setting (12 runs each; camera warnings are unfiltered)",
+                "tab-settings-estimation")
 
     body = []
     for label, config in zip(SETTING_LABELS, CONFIGS):
         runs = rows(benchmark_dir / config / "report" / "driving.csv")
         medians = [fmt.format(np.nanmedian([number(r[column]) for r in runs])) for _, column, fmt in DRIVING_COLUMNS]
         body.append([label, *medians, str(int(sum(number(r["contacts"]) for r in runs)))])
-    write_table("driving-by-setting.qd", ["Setting", *(h for h, _, _ in DRIVING_COLUMNS), "Hits"], body)
+    write_table("driving-by-setting.qd", ["Setting", *(h for h, _, _ in DRIVING_COLUMNS), "Hits"], body,
+                "Driving metrics by setting (medians of 12 runs; hits are totals)", "tab-driving")
+
+    all_runs = [r for config in CONFIGS for r in rows(benchmark_dir / config / "report" / "driving.csv")]
+    write_table("driving-by-scenario.qd",
+                ["Scenario", "Runs", "Jerk [m/s³]", "Min. TTC [s]", "Runs with a contact", "Contacts", "Safety brakes"],
+                scenario_rows(all_runs),
+                "Driving metrics by scenario (median over the runs; the other columns are totals)", "tab-scenarios-driving")
 
 
 def estimation_by_range(benchmark_dir):
@@ -140,7 +207,7 @@ def sensor_study_driving(benchmark_dir):
 
 def human_vs_system(human_dir):
     human = rows(human_dir / "human_driving.csv")
-    slow = [r for r in human if number(r["distance_m"]) <= 70]
+    slow = slow_windows(human)
     groups = (human, slow, rows(human_dir / "system_driving.csv"))
     panels = (("decel_p95_mps2", "How hard it brakes\nm/s², lower is gentler"),
               ("jerk_rms_mps3", "How jerky the ride is\njerk in m/s³, lower is smoother"),
@@ -173,6 +240,7 @@ def main(argv=None):
     sensor_study_driving(args.benchmark_dir)
     human_vs_system(args.human_dir)
     write_tables(args.benchmark_dir)
+    write_human_table(args.human_dir)
     print("figures in", OUT, "tables in", TABLES)
 
 

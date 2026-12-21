@@ -1,0 +1,7 @@
+| True gap | Frames | Radar [m] | Camera [m] | Fusion [m] |
+|---|---|---|---|---|
+| 0 – 1.5 m | 878 | 0.418 | 1.815 | 0.346 |
+| 1.5 – 3 m | 5500 | 0.097 | 0.771 | 0.031 |
+| 3 – 5 m | 7894 | 0.034 | 0.159 | 0.034 |
+| 5 – 50 m | 6729 | 0.040 | 0.260 | 0.133 |
+"Standard deviation of the gap error by distance, baseline setting" {#tab-range}

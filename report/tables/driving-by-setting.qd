@@ -1,0 +1,8 @@
+| Setting | Jerk [m/s³] | Ego / lead acc. | Brake p95 [m/s²] | Cycles / min | TTC min [s] | Energy [kJ/km] | Hits |
+|---|---|---|---|---|---|---|---|
+| Baseline | 1.52 | 0.95 | 0.62 | 6.3 | 3.33 | 525 | 3 |
+| Camera 320×180 | 1.56 | 0.94 | 0.63 | 6.0 | 3.21 | 520 | 3 |
+| Camera 1280×720 | 1.71 | 0.98 | 0.64 | 5.9 | 3.29 | 540 | 3 |
+| Radar 1500 pts/s | 1.60 | 0.96 | 0.61 | 6.3 | 3.36 | 529 | 3 |
+| Radar 24000 pts/s | 1.61 | 0.96 | 0.62 | 6.0 | 3.24 | 535 | 4 |
+"Driving metrics by setting (medians of 12 runs; hits are totals)" {#tab-driving}

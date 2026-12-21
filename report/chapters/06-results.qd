@@ -90,13 +90,7 @@ The power at each instant is $ F v $. **Traction energy** adds it up while $ F $
 
 ![Gap error by distance](../figures/estimation-by-range.png "Standard deviation of the gap error by true distance to the lead, baseline setting, 12 runs. The vertical axis is logarithmic.") {#fig-range}
 
-| True gap   | Frames | Radar [m] | Camera [m] | Fusion [m] |
-|------------|--------|-----------|------------|------------|
-| 0 – 1.5 m | 878 | 0.418 | 1.815 | 0.346 |
-| 1.5 – 3 m | 5500 | 0.097 | 0.771 | 0.031 |
-| 3 – 5 m | 7894 | 0.034 | 0.159 | 0.034 |
-| 5 – 50 m | 6729 | 0.040 | 0.260 | 0.133 |
-"Standard deviation of the gap error by distance, baseline setting" {#tab-range}
+.include {../tables/estimation-by-range.qd}
 
 - The **radar** is accurate above 1.5 m (0.03 – 0.10 m).
 - The **camera** is much worse (0.16 – 0.77 m): from a single image, distance can only be guessed, and the guess gets worse with distance.
@@ -141,14 +135,7 @@ Making the camera error larger or smaller by a constant factor only moves the pr
 
 ![Estimation error by sensor setting](../figures/estimation-by-setting.png "Left: RMSE of the gap over the whole run, for each sensor setting. Right: false warnings of the camera used alone against the fusion, 12 runs of 90 s for each setting.") {#fig-settings}
 
-| Setting | RMSE radar [m] | RMSE camera [m] | RMSE fusion [m] | False warn. camera | False warn. radar | False warn. fusion |
-|---------------|----------------|-----------------|-----------------|-------------------------------------------|-----------------------------|------------------------|
-| Baseline | 0.32 | 0.62 | 0.28 | 35 | 0 | 0 |
-| Camera 320×180 | 0.32 | 0.60 | 0.34 | 86 | 0 | 0 |
-| Camera 1280×720 | 0.29 | 0.57 | 0.25 | 6 | 0 | 0 |
-| Radar 1500 pts/s | 0.34 | 0.48 | 0.27 | 39 | 0 | 0 |
-| Radar 24000 pts/s | 0.32 | 0.63 | 0.29 | 37 | 0 | 0 |
-"Gap error and false warnings by setting (12 runs each; camera warnings are unfiltered)" {#tab-settings-estimation}
+.include {../tables/estimation-by-setting.qd}
 
 The fusion error is similar in all settings (0.25 – 0.34 m). It is mostly due to the moments when the car ahead changes (cut-in), where the estimate has to jump.
 The only clear effect is on the camera alone: a higher resolution means fewer false warnings (86, 35, 6). More radar points change nothing, because the main radar error is per car.
@@ -161,14 +148,7 @@ The only clear effect is on the camera alone: a higher resolution means fewer fa
 
 !(90%)[Driving metrics by sensor setting](../figures/sensor-study-driving.png "Driving metrics by sensor setting. Each dot is a run, the bar is the median. Speed smoothed over 0.5 s.") {#fig-driving}
 
-| Setting | Jerk [m/s³] | Ego / lead acc. | Brake p95 [m/s²] | Cycles / min | TTC min [s] | Energy [kJ/km] | Hits |
-|---------------|-------------|-----------------|--------------------|------------|--------------|------------------|----------|
-| Baseline | 1.52 | 0.95 | 0.62 | 6.3 | 3.33 | 525 | 3 |
-| Camera 320×180 | 1.56 | 0.94 | 0.63 | 6.0 | 3.21 | 520 | 3 |
-| Camera 1280×720 | 1.71 | 0.98 | 0.64 | 5.9 | 3.29 | 540 | 3 |
-| Radar 1500 pts/s | 1.60 | 0.96 | 0.61 | 6.3 | 3.36 | 529 | 3 |
-| Radar 24000 pts/s | 1.61 | 0.96 | 0.62 | 6.0 | 3.24 | 535 | 4 |
-"Driving metrics by setting (medians of 12 runs; hits are totals)" {#tab-driving}
+.include {../tables/driving-by-setting.qd}
 
 No setting changes the driving: the differences are smaller than those between one run and another.
 Better sensors do not mean fewer contacts, and worse sensors do not make the ride less comfortable.
@@ -179,13 +159,7 @@ In all settings the ego accelerates a bit less than the car ahead (ratio 0.94 �
 
 The scenario matters much more than the sensors (.ref {tab-scenarios-driving}, 15 runs per scenario).
 
-| Scenario    | Runs | Jerk [m/s³] | Min. TTC [s] | Runs with a contact | Contacts | Safety brakes |
-|-------------|------|-------------|--------------|---------------------|----------|---------------|
-| slow jam | 15 | 1.35 | 3.16 | 0 | 0 | 0 |
-| slow cut-in | 15 | 1.84 | 1.28 | 5 | 5 | 158 |
-| fast jam | 15 | 1.41 | 3.35 | 0 | 0 | 0 |
-| fast cut-in | 15 | 1.77 | 3.31 | 10 | 11 | 98 |
-"Driving metrics by scenario (median over the runs; the other columns are totals)" {#tab-scenarios-driving}
+.include {../tables/driving-by-scenario.qd}
 
 All 16 contacts happen in the cut-in scenarios, in 15 of their 30 runs. There the runner also had to brake for safety 256 times, against none in the jam scenarios.
 In the runs we checked, the cutting car hits the ego on the side, where our front camera and radar cannot see it. They see it only once it is in front.
@@ -209,17 +183,7 @@ The same code then computes the metrics for humans and for our system. Two limit
 
 !(90%)[Human drivers and our system](../figures/human-vs-system.png "Median of 783 human windows, of the 146 slowest ones and of our 12 baseline runs.") {#fig-human}
 
-| Metric | Humans, all | Humans, slow | Our system |
-|--------------------------------------|----------------------------|-----------------------------|------------|
-| Jerk [m/s³] | 1.47 (1.20 – 1.78) | 0.93 (0.74 – 1.20) | 0.80 (0.74 – 0.89) |
-| Brake p95 [m/s²] | 1.34 (1.08 – 1.54) | 1.50 (1.26 – 2.00) | 0.55 (0.53 – 0.60) |
-| Cycles / min | 8.0 (5.0 – 10.0) | 3.0 (1.0 – 5.0) | 4.7 (4.6 – 4.7) |
-| Mean gap [m] | 6.5 (4.8 – 8.8) | 4.2 (3.3 – 6.2) | 4.3 (3.6 – 5.0) |
-| TTC min [s] | 1.64 (1.03 – 2.33) | 1.91 (1.40 – 2.69) | 3.33 (2.60 – 3.39) |
-| Time TTC < 2.5 s [s] | 1.1 (0.1 – 2.7) | 0.4 (0.0 – 1.5) | 0.0 (0.0 – 0.0) |
-| Traction [kJ/km] | 515 (415 – 643) | — | 476 (464 – 503) |
-| Braked [kJ/km] | 396 (289 – 551) | — | 284 (252 – 317) |
-"Median (quartiles): NGSIM drivers (783 and 146 windows) and our 12 baseline runs" {#tab-human}
+.include {../tables/human-vs-system.qd}
 
 Compared with human drivers, our system:
 
