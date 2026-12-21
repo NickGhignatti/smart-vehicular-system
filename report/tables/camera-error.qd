@@ -1,0 +1,7 @@
+| Camera model error | 1.5 – 3 m | 3 – 5 m | beyond 5 m |
+|---|---|---|---|
+| 0.08 m (first version) | 0.130 | 0.137 | 0.167 |
+| 0.15 m | 0.126 | 0.099 | 0.140 |
+| 0.25 m (chosen) | 0.088 | 0.034 | 0.138 |
+| 0.35 m | 0.087 | 0.044 | 0.144 |
+"Fused gap RMSE [m] for each fixed camera error" {#tab-floor}

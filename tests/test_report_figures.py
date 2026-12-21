@@ -33,8 +33,22 @@ def test_human_rows_leave_out_energy_of_slow_windows():
     assert rows[-1][2] == "—"
 
 
-def test_help_lists_both_folders(capsys):
+def test_rmse_cells_join_bias_and_spread_above_the_first_range(tmp_path):
+    (tmp_path / "by_range.csv").write_text(
+        "mode,range,frames,bias_m,std_m\n"
+        "fused,0-1.5,1,9,9\nfused,1.5-3,1,0.03,0.04\nfused,3-5,1,0,0.1\nfused,5-50,1,-0.12,0.05\n")
+    assert report_figures.rmse_cells(tmp_path / "by_range.csv", "fused") == ["0.050", "0.100", "0.130"]
+
+
+def test_long_run_rows_take_the_worst_ttc_and_add_contacts():
+    def run(scenario, ttc, contacts):
+        return {"scenario": scenario, "min_ttc_s": ttc, "contacts": contacts}
+    runs = [run("fast_cut_in", "1.3", "0"), run("slow_jam", "3.5", "0"), run("fast_cut_in", "2.0", "1")]
+    assert report_figures.long_run_rows(runs) == [["slow jam", "3.50", "0"], ["fast cut-in", "1.30", "1"]]
+
+
+def test_help_lists_the_input_folders(capsys):
     with pytest.raises(SystemExit):
         report_figures.main(["--help"])
     help_text = capsys.readouterr().out
-    assert "--benchmark-dir" in help_text and "--human-dir" in help_text
+    assert all(option in help_text for option in ("--benchmark-dir", "--human-dir", "--long-dir"))

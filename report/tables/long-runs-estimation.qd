@@ -1,0 +1,5 @@
+| Sensor | 1.5 – 3 m | 3 – 5 m | beyond 5 m |
+|---|---|---|---|
+| Radar | 0.056 | 0.031 | 0.056 |
+| Fusion | 0.039 | 0.036 | 0.121 |
+"Gap RMSE [m] on the runs of 300 s" {#tab-long-estimation}

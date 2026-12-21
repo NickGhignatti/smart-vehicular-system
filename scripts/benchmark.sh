@@ -33,4 +33,12 @@ for name in $NAMES; do
   OUTPUT_DIR="$OUT/$name" $PYTHON -m svs ${SETTINGS[$name]} evaluate "$OUT/$name/recordings/carla" \
     || echo "FAILED evaluate $name"
 done
+
+# the report's camera error table: the baseline runs replayed with other values of sigma_model_m
+if [[ " $NAMES " == *" baseline "* ]]; then
+  for sigma in 0.08 0.15 0.25 0.35; do
+    $PYTHON -m svs --set camera_perception.sigma_model_m=$sigma evaluate "$OUT/baseline/recordings/carla" \
+      --out "$OUT/camera_error/$sigma" --no-plots || echo "FAILED camera error $sigma"
+  done
+fi
 echo "== done"

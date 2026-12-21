@@ -117,17 +117,13 @@ At first $ \sigma_{model} $ was 0.08 m, and the fusion was worse than the radar 
 The reason: the filter assumes that the error changes at every frame, but the camera repeats almost the same error for many frames. So the filter trusted it too much.
 .ref {tab-floor} shows the effect of a larger $ \sigma_{model} $ on the 12 baseline recordings.
 
-| Camera model error | 1.5 – 3 m | 3 – 5 m | beyond 5 m |
-|--------------------|-----------|---------|------------|
-| 0.08 m (first version) | 0.130 | 0.137 | 0.167 |
-| 0.15 m             | 0.126     | 0.099   | 0.140      |
-| 0.25 m (chosen)    | 0.088     | 0.034   | 0.138      |
-| 0.35 m             | 0.087     | 0.044   | 0.144      |
-"Fused gap RMSE [m] for each fixed camera error" {#tab-floor}
+.include {../tables/camera-error.qd}
 
 We chose 0.25 m using the same recordings that measure it, so we checked it on four new runs of 300 s.
-There the fusion error was 0.039, 0.036 and 0.121 m (ranges 1.5 – 3 m, 3 – 5 m, beyond 5 m), against 0.056, 0.031 and 0.056 m for the radar: better up close, worse far away, as before.
+.ref {tab-long-estimation} compares the fusion with the radar there: better up close, worse far away, as before.
 Making the camera error larger or smaller by a constant factor only moves the problem from one range to the other. Weights that depend on distance are a possible next step.
+
+.include {../tables/long-runs-estimation.qd}
 
 ### Effect of the sensor settings
 
@@ -165,8 +161,10 @@ All 16 contacts happen in the cut-in scenarios, in 15 of their 30 runs. There th
 In the runs we checked, the cutting car hits the ego on the side, where our front camera and radar cannot see it. They see it only once it is in front.
 So the limit is the sensor set, not the estimate, and this is why changing sensor settings does not help.
 
-Longer runs of 300 s ended without contacts (minimum TTC at least 3.0 s, except 1.3 s in the fast cut-in).
+Longer runs of 300 s ended without contacts (.ref {tab-long-driving}).
 Runs of 600 s were discarded: the straight road ends after about 350 m, and in the bend the ego gets hit from behind.
+
+.include {../tables/long-runs-driving.qd}
 
 ## Comparison with human drivers {#sec-human}
 
