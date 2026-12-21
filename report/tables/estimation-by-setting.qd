@@ -1,0 +1,8 @@
+| Setting | RMSE radar [m] | RMSE camera [m] | RMSE fusion [m] | False warn. camera | False warn. radar | False warn. fusion |
+|---|---|---|---|---|---|---|
+| Baseline | 0.32 | 0.62 | 0.28 | 35 | 0 | 0 |
+| Camera 320×180 | 0.32 | 0.60 | 0.34 | 86 | 0 | 0 |
+| Camera 1280×720 | 0.29 | 0.57 | 0.25 | 6 | 0 | 0 |
+| Radar 1500 pts/s | 0.34 | 0.48 | 0.27 | 39 | 0 | 0 |
+| Radar 24000 pts/s | 0.32 | 0.63 | 0.29 | 37 | 0 | 0 |
+"Gap error and false warnings by setting (12 runs each; camera warnings are unfiltered)" {#tab-settings-estimation}

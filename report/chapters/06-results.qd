@@ -90,13 +90,7 @@ The power at each instant is $ F v $. **Traction energy** adds it up while $ F $
 
 ![Gap error by distance](../figures/estimation-by-range.png "Standard deviation of the gap error by true distance to the lead, baseline setting, 12 runs. The vertical axis is logarithmic.") {#fig-range}
 
-| True gap   | Frames | Radar [m] | Camera [m] | Fusion [m] |
-|------------|--------|-----------|------------|------------|
-| 0 – 1.5 m | 878 | 0.418 | 1.815 | 0.346 |
-| 1.5 – 3 m | 5500 | 0.097 | 0.771 | 0.031 |
-| 3 – 5 m | 7894 | 0.034 | 0.159 | 0.034 |
-| 5 – 50 m | 6729 | 0.040 | 0.260 | 0.133 |
-"Standard deviation of the gap error by distance, baseline setting" {#tab-range}
+.include {../tables/estimation-by-range.qd}
 
 - The **radar** is accurate above 1.5 m (0.03 – 0.10 m).
 - The **camera** is much worse (0.16 – 0.77 m): from a single image, distance can only be guessed, and the guess gets worse with distance.
@@ -141,14 +135,7 @@ Making the camera error larger or smaller by a constant factor only moves the pr
 
 ![Estimation error by sensor setting](../figures/estimation-by-setting.png "Left: RMSE of the gap over the whole run, for each sensor setting. Right: false warnings of the camera used alone against the fusion, 12 runs of 90 s for each setting.") {#fig-settings}
 
-| Setting | RMSE radar [m] | RMSE camera [m] | RMSE fusion [m] | False warn. camera | False warn. radar | False warn. fusion |
-|---------------|----------------|-----------------|-----------------|-------------------------------------------|-----------------------------|------------------------|
-| Baseline | 0.32 | 0.62 | 0.28 | 35 | 0 | 0 |
-| Camera 320×180 | 0.32 | 0.60 | 0.34 | 86 | 0 | 0 |
-| Camera 1280×720 | 0.29 | 0.57 | 0.25 | 6 | 0 | 0 |
-| Radar 1500 pts/s | 0.34 | 0.48 | 0.27 | 39 | 0 | 0 |
-| Radar 24000 pts/s | 0.32 | 0.63 | 0.29 | 37 | 0 | 0 |
-"Gap error and false warnings by setting (12 runs each; camera warnings are unfiltered)" {#tab-settings-estimation}
+.include {../tables/estimation-by-setting.qd}
 
 The fusion error is similar in all settings (0.25 – 0.34 m). It is mostly due to the moments when the car ahead changes (cut-in), where the estimate has to jump.
 The only clear effect is on the camera alone: a higher resolution means fewer false warnings (86, 35, 6). More radar points change nothing, because the main radar error is per car.
@@ -161,14 +148,7 @@ The only clear effect is on the camera alone: a higher resolution means fewer fa
 
 !(90%)[Driving metrics by sensor setting](../figures/sensor-study-driving.png "Driving metrics by sensor setting. Each dot is a run, the bar is the median. Speed smoothed over 0.5 s.") {#fig-driving}
 
-| Setting | Jerk [m/s³] | Ego / lead acc. | Brake p95 [m/s²] | Cycles / min | TTC min [s] | Energy [kJ/km] | Hits |
-|---------------|-------------|-----------------|--------------------|------------|--------------|------------------|----------|
-| Baseline | 1.52 | 0.95 | 0.62 | 6.3 | 3.33 | 525 | 3 |
-| Camera 320×180 | 1.56 | 0.94 | 0.63 | 6.0 | 3.21 | 520 | 3 |
-| Camera 1280×720 | 1.71 | 0.98 | 0.64 | 5.9 | 3.29 | 540 | 3 |
-| Radar 1500 pts/s | 1.60 | 0.96 | 0.61 | 6.3 | 3.36 | 529 | 3 |
-| Radar 24000 pts/s | 1.61 | 0.96 | 0.62 | 6.0 | 3.24 | 535 | 4 |
-"Driving metrics by setting (medians of 12 runs; hits are totals)" {#tab-driving}
+.include {../tables/driving-by-setting.qd}
 
 No setting changes the driving: the differences are smaller than those between one run and another.
 Better sensors do not mean fewer contacts, and worse sensors do not make the ride less comfortable.

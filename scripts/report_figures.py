@@ -43,10 +43,15 @@ def finish(fig, name):
     plt.close(fig)
 
 
-def write_table(name, header, body):
-    """Writes a Markdown table to report/tables/<name>, for the chapter to include."""
+def write_table(name, header, body, caption, table_id):
+    """Writes a Markdown table to report/tables/<name>, for the chapter to include.
+
+    The caption and its id go in the same file: Quarkdown only attaches a caption
+    written right under the table, so one left in the chapter after .include is plain text.
+    """
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     lines += ["| " + " | ".join(row) + " |" for row in body]
+    lines.append(f'"{caption}" {{#{table_id}}}')
     TABLES.mkdir(parents=True, exist_ok=True)
     (TABLES / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -57,7 +62,8 @@ def write_tables(benchmark_dir):
     by_range = {(r["mode"], r["range"]): r for r in rows(benchmark_dir / "baseline" / "report" / "by_range.csv")}
     write_table("estimation-by-range.qd", ["True gap", "Frames", "Radar [m]", "Camera [m]", "Fusion [m]"],
                 [[r.replace("-", " – ") + " m", by_range[("fused", r)]["frames"],
-                  *(f"{number(by_range[(m, r)]['std_m']):.3f}" for m in modes)] for r in RANGES])
+                  *(f"{number(by_range[(m, r)]['std_m']):.3f}" for m in modes)] for r in RANGES],
+                "Standard deviation of the gap error by distance, baseline setting", "tab-range")
 
     summaries = {c: {r["mode"]: r for r in rows(benchmark_dir / c / "report" / "summary.csv")} for c in CONFIGS}
     write_table("estimation-by-setting.qd",
@@ -66,14 +72,17 @@ def write_tables(benchmark_dir):
                 [[label,
                   *(f"{number(summaries[c][m]['gap_rmse_m']):.2f}" for m in modes),
                   *(summaries[c][m]["false_warnings"] for m in ("camera_raw", "radar", "fused"))]
-                 for label, c in zip(SETTING_LABELS, CONFIGS)])
+                 for label, c in zip(SETTING_LABELS, CONFIGS)],
+                "Gap error and false warnings by setting (12 runs each; camera warnings are unfiltered)",
+                "tab-settings-estimation")
 
     body = []
     for label, config in zip(SETTING_LABELS, CONFIGS):
         runs = rows(benchmark_dir / config / "report" / "driving.csv")
         medians = [fmt.format(np.nanmedian([number(r[column]) for r in runs])) for _, column, fmt in DRIVING_COLUMNS]
         body.append([label, *medians, str(int(sum(number(r["contacts"]) for r in runs)))])
-    write_table("driving-by-setting.qd", ["Setting", *(h for h, _, _ in DRIVING_COLUMNS), "Hits"], body)
+    write_table("driving-by-setting.qd", ["Setting", *(h for h, _, _ in DRIVING_COLUMNS), "Hits"], body,
+                "Driving metrics by setting (medians of 12 runs; hits are totals)", "tab-driving")
 
 
 def estimation_by_range(benchmark_dir):
