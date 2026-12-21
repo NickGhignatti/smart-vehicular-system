@@ -27,6 +27,11 @@ def test_recording_roundtrip(tmp_path):
     assert b.truth is None and b.detections == [] and b.radar_points.shape == (0, 4)
 
 
+def test_truth_ttc_touching_is_zero_alongside_is_infinite():
+    assert LeadTruth(0.0, 0.0, 0.0, 5.0, 5.0).ttc_s == 0.0
+    assert LeadTruth(-0.5, 0.0, -1.0, 6.0, 5.0).ttc_s == math.inf
+
+
 def test_recording_keeps_pedals_and_radar_settings(tmp_path):
     rec = Recording(make_meta(radar={"points_per_second": 6000}))
     rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4)), throttle=0.3, brake=0.1, safety_brake=True))

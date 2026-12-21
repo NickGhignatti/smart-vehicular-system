@@ -20,6 +20,8 @@ def test_ttc_and_headway():
     assert time_to_collision(20.0, 0.3) == math.inf          # barely closing
     assert time_to_collision(20.0, -2.0) == math.inf         # opening
     assert time_to_collision(None, 2.0) == math.inf
+    assert time_to_collision(0.0, 0.0) == 0.0                # touching, same speed
+    assert time_to_collision(0.0, -1.0) == 0.0               # touching, pulling away
     assert time_headway(15.0, 10.0) == 1.5
     assert time_headway(15.0, 0.0) == math.inf
 
@@ -54,6 +56,14 @@ def test_minimum_on_time():
         w.step(DT, est(8.0, -4.0), 10.0)
     states = [w.step(DT, est(50.0, 1.0), 10.0) for _ in range(int(CFG.min_on_s / DT) + 2)]
     assert states[0].active and not states[-1].active
+
+
+def test_warning_stays_on_while_touching():
+    w = ForwardCollisionWarning(CFG)
+    for _ in range(3):
+        w.step(DT, est(8.0, -4.0), 10.0)
+    # the tracker stops the gap at 0 and the closing speed at 0 on contact
+    assert all(w.step(DT, est(0.0, 0.0), 10.0).active for _ in range(int(CFG.min_on_s / DT) + 2))
 
 
 def test_unconfirmed_track_never_warns():

@@ -16,9 +16,17 @@ from dataclasses import dataclass
 
 
 def time_to_collision(gap_m, closing_speed_mps, min_closing_mps=0.5):
+    """Seconds until the gap closes at the current closing speed (m, m/s; closing > 0).
+
+    0 when the gap is already 0 or less, whatever the speeds: touching is the most critical
+    moment, and the tracker stops its gap and closing speed at 0 on contact. Infinite when
+    there is no gap or the closing speed is at most min_closing_mps.
+    """
+    if gap_m is not None and gap_m <= 0.0:
+        return 0.0
     if gap_m is None or closing_speed_mps is None or closing_speed_mps <= min_closing_mps:
         return math.inf
-    return max(gap_m, 0.0) / closing_speed_mps
+    return gap_m / closing_speed_mps
 
 
 def time_headway(gap_m, ego_speed_mps, min_speed_mps=0.5):
