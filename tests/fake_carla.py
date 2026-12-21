@@ -292,9 +292,6 @@ class FakeWorld:
                 a.emit(self.frame, self.frame * dt)
         return self.frame
 
-    def wait_for_tick(self, seconds=10.0):
-        return NS(frame=self.tick())
-
 
 class FakeClient:
     world = None

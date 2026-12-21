@@ -15,10 +15,8 @@ class CarlaSession:
     synchronous mode waiting for ticks that will never come.
     """
 
-    def __init__(self, cfg, synchronous=True, load_town=True):
+    def __init__(self, cfg):
         self.cfg = cfg
-        self.synchronous = synchronous
-        self.load_town = load_town
         self.client = None
         self.world = None
         self._original_settings = None
@@ -49,26 +47,21 @@ class CarlaSession:
 
         self.world = self.client.get_world()
         town = self.cfg.town
-        if self.load_town and town and not self.world.get_map().name.endswith(town):
+        if town and not self.world.get_map().name.endswith(town):
             log.info("Loading map %s", town)
             self.world = self.client.load_world(town)
         log.info("Map: %s", self.world.get_map().name)
 
-        if self.synchronous:
-            self._original_settings = self.world.get_settings()
-            settings = self.world.get_settings()
-            settings.synchronous_mode = True
-            settings.fixed_delta_seconds = self.cfg.fixed_delta_seconds
-            self.world.apply_settings(settings)
-            log.info("Synchronous mode on, dt=%.3fs", self.cfg.fixed_delta_seconds)
+        self._original_settings = self.world.get_settings()
+        settings = self.world.get_settings()
+        settings.synchronous_mode = True
+        settings.fixed_delta_seconds = self.cfg.fixed_delta_seconds
+        self.world.apply_settings(settings)
+        log.info("Synchronous mode on, dt=%.3fs", self.cfg.fixed_delta_seconds)
 
     @property
     def spectator(self):
         return self.world.get_spectator()
-
-    @property
-    def dt(self):
-        return self.cfg.fixed_delta_seconds
 
     def track(self, actor):
         """Register an actor for cleanup and return it."""
@@ -77,9 +70,7 @@ class CarlaSession:
 
     def tick(self):
         """Advance the simulation one step and return the new frame id."""
-        if self.synchronous:
-            return self.world.tick(self.cfg.timeout)
-        return self.world.wait_for_tick(self.cfg.timeout).frame
+        return self.world.tick(self.cfg.timeout)
 
     def close(self):
         # Reverse order: sensors were spawned after (and attached to) their vehicles.

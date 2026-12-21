@@ -155,7 +155,7 @@ def run(cfg, paths, out_dir):
     ] + [f"| {c:.0f} | {m:+.3f} | {s:.3f} | {n} |" for c, m, s, n in binned(d["gt_gap"], radar_err, EDGES)]
     if math.isfinite(agree) and agree < 0.9:
         checks.append(f"RADAR VELOCITY SIGN LOOKS FLIPPED ({agree:.0%} agreement): CARLA's velocity convention is "
-                      "the opposite of what svs.perception.radar assumes; flip the sign in extract_radar_measurements")
+                      "the opposite of what svs.perception.radar assumes; flip the sign in radar_clusters")
 
     # --- lateral + filter consistency ---
     lat_cam = robust_stats(d["cam_lateral"] - d["gt_lateral"])

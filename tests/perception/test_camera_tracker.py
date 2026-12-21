@@ -89,13 +89,13 @@ def test_reported_sigma_matches_actual_spread(distance):
     assert 0.7 < estimates.std() / reported < 1.4
 
 
-def test_tracker_outputs_bumper_gap_and_bearing():
+def test_tracker_outputs_bumper_gap_and_side():
     lead = car_detection(CAMERA, 20.0, lateral_m=0.5)
     tracker = FrontCameraTracker(CAMERA, FakeDetector([lead]), CFG, bumper_offset_m=0.6)
     m = tracker.update(frame=7, timestamp=1.25, images={})
     assert (m.frame, m.timestamp, m.box) == (7, 1.25, lead.box)
     assert m.gap_m == pytest.approx(20.0 - 0.6, rel=0.02)
-    assert m.azimuth_rad > 0   # to the right
+    assert m.lateral_m > 0     # to the right
     assert tracker.measurement is m and tracker.lead == lead
 
 

@@ -42,7 +42,7 @@ def test_free_flowing_traffic_is_not_a_window(tmp_path):
     assert list(stop_and_go_windows(read_vehicles(tmp_path / "b.csv"))) == []
 
 
-def test_command_writes_csv_and_plot_for_both_sides(tmp_path):
+def test_command_writes_a_csv_for_each_side(tmp_path):
     frames = int(WINDOW_S / DT_S)
     write_ngsim(tmp_path / "a.csv", np.where(np.arange(frames) < frames // 2, 0.0, 3.0))
     following_recording().save(tmp_path / "following.npz")
@@ -50,7 +50,7 @@ def test_command_writes_csv_and_plot_for_both_sides(tmp_path):
     out = tmp_path / "out"
     assert main(["human-baseline", str(tmp_path), str(tmp_path / "a.csv"), "--out", str(out)]) == 0
 
-    assert sorted(p.name for p in out.iterdir()) == ["human_driving.csv", "human_vs_system.png", "system_driving.csv"]
+    assert sorted(p.name for p in out.iterdir()) == ["human_driving.csv", "system_driving.csv"]
 
 
 def test_command_without_any_window_stops_with_a_message_and_writes_nothing(tmp_path):

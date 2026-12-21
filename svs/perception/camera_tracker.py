@@ -1,4 +1,4 @@
-"""Front camera -> lead-vehicle measurement (gap, uncertainty, bearing).
+"""Front camera -> lead-vehicle measurement (gap, uncertainty, side).
 
 Call `update()` once per frame and read the result from `measurement`. There is no
 smoothing here: the tracker reports raw per-frame measurements with a 1-sigma uncertainty, and the
@@ -20,9 +20,7 @@ class CameraMeasurement:
     score: float
     gap_m: float          # bumper-to-bumper, like svs.data.recording.LeadTruth.gap_m
     sigma_m: float        # 1-sigma uncertainty of gap_m, used as Kalman measurement noise
-    azimuth_rad: float    # bearing of the box center, for association with the radar
     lateral_m: float      # lateral position of the box center, positive right (same as radar y)
-    method: str           # "ground", "width" or "ground+width"
 
 
 def estimate_distance(det, camera, cfg):
@@ -85,7 +83,7 @@ class FrontCameraTracker:
         estimate = estimate_distance(self.lead, self.camera, self.cfg)
         if estimate is None:
             return None
-        distance, sigma, method = estimate
+        distance, sigma, _ = estimate
 
         self.measurement = CameraMeasurement(
             frame=frame,
@@ -95,8 +93,6 @@ class FrontCameraTracker:
             score=self.lead.score,
             gap_m=distance - self.bumper_offset_m,
             sigma_m=sigma,
-            azimuth_rad=self.camera.bearing(self.lead.center_u),
             lateral_m=self.camera.lateral_offset(self.lead.center_u, distance),
-            method=method,
         )
         return self.measurement

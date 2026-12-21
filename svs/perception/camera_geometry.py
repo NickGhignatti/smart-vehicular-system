@@ -97,10 +97,7 @@ class PinholeCamera:
 
     # --- lateral geometry ----------------------------------------------------------------
 
-    def bearing(self, u):
-        """Azimuth of image column u in radians, positive to the right (same sign as CARLA radar azimuth)."""
-        return math.atan((u - self.cx) / self.f)
-
     def lateral_offset(self, u, distance_m):
-        """Lateral position in meters of something seen at column u, distance_m ahead."""
+        """Lateral position in meters of something seen at column u, distance_m ahead, positive to the
+        right (same sign as CARLA radar y)."""
         return distance_m * (u - self.cx) / self.f

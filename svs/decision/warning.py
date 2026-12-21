@@ -40,8 +40,6 @@ class WarningState:
     active: bool
     ttc_s: float
     headway_s: float
-    raised: bool    # rising edge this frame
-    cleared: bool   # falling edge this frame
 
 
 class ForwardCollisionWarning:
@@ -60,7 +58,6 @@ class ForwardCollisionWarning:
         else:
             ttc = headway = math.inf
 
-        was_active = self.active
         self._below = self._below + 1 if ttc < cfg.ttc_on_s else 0
         if not self.active:
             if self._below >= cfg.on_frames:
@@ -71,6 +68,4 @@ class ForwardCollisionWarning:
             if ttc > cfg.ttc_off_s and self._on_for_s >= cfg.min_on_s:
                 self.active = False
 
-        return WarningState(self.active, ttc, headway,
-                            raised=self.active and not was_active,
-                            cleared=was_active and not self.active)
+        return WarningState(self.active, ttc, headway)

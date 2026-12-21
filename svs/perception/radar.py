@@ -43,9 +43,13 @@ class RadarMeasurement:
     n_points: int
     top_m: float = math.nan
 
-def extract_radar_measurements(points, percentile=DEFAULT_PERCENTILE, curvature=0.0) -> RadarMeasurement | None:
+def radar_clusters(points, percentile=DEFAULT_PERCENTILE, curvature=0.0, max_clusters=4) -> list:
     """
-    Summarises the vehicle in front of the radar as one RadarMeasurement.
+    All objects in the front corridor, nearest first, as RadarMeasurements (up to max_clusters).
+
+    The first one is the vehicle in front; the next ones are found the same way on the corridor
+    points left beyond it. The tracker uses them when the nearest object is not the tracked lead
+    (a ghost or a guardrail in front of it), see svs.pipeline.
 
     Args:
         points: (N, 4) array [depth, azimuth, altitude, velocity], as radar_to_array() gives.
@@ -54,12 +58,14 @@ def extract_radar_measurements(points, percentile=DEFAULT_PERCENTILE, curvature=
         curvature: curvature of the ego's predicted path (1/m, positive = turning right), e.g.
             yaw rate / speed. The corridor bends along the path (see path_lateral), so in a curve
             it keeps the lead and leaves out the guardrail straight ahead.
+        max_clusters: how many objects to return at most.
 
     Returns:
-        None when no detection is inside the front corridor, so the caller can skip the update.
+        An empty list when no detection is inside the front corridor, so the caller can skip
+        the update.
 
     Steps: keep the detections inside the front corridor, keep the ones within CLUSTER_DEPTH_M
-    of the nearest return (the lead only), then take the median velocity and y.
+    of the nearest return (one object), then take the median velocity and y; repeat on the rest.
 
     Limits:
         - Doppler gives the speed along the ray. Dividing by cos(azimuth) * cos(altitude) gives
@@ -67,19 +73,6 @@ def extract_radar_measurements(points, percentile=DEFAULT_PERCENTILE, curvature=
           sideways (cut-in) is read wrong.
         - If most corridor points belong to a far vehicle, the percentile lands on it and the
           far vehicle is read instead of the lead.
-    """
-
-    clusters = radar_clusters(points, percentile, curvature, max_clusters=1)
-    return clusters[0] if clusters else None
-
-
-def radar_clusters(points, percentile=DEFAULT_PERCENTILE, curvature=0.0, max_clusters=4) -> list:
-    """
-    All objects in the front corridor, nearest first, as RadarMeasurements (up to max_clusters).
-
-    The first one is what extract_radar_measurements returns; the next ones are found the same
-    way on the corridor points left beyond it. The tracker uses them when the nearest object is
-    not the tracked lead (a ghost or a guardrail in front of it), see svs.pipeline.
     """
     if len(points) == 0:
         return []

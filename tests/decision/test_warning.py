@@ -30,7 +30,6 @@ def test_needs_persistence_to_raise():
     w = ForwardCollisionWarning(CFG)
     states = [w.step(DT, est(8.0, -4.0), 10.0) for _ in range(3)]   # TTC 2.0
     assert [s.active for s in states] == [False, False, True]
-    assert states[2].raised
 
 
 def test_single_noisy_frame_does_not_warn():
@@ -47,7 +46,7 @@ def test_hysteresis_and_minimum_duration():
     for _ in range(40):
         assert w.step(DT, est(11.2, -4.0), 10.0).active
     # TTC far above off: clears (min_on_s already elapsed).
-    assert w.step(DT, est(30.0, -1.0), 10.0).cleared
+    assert not w.step(DT, est(30.0, -1.0), 10.0).active
 
 
 def test_minimum_on_time():
