@@ -77,15 +77,6 @@ def lane_route(waypoint, horizon_m=80.0, step_m=2.0, lane_id=None):
     return points
 
 
-def lateral_offset_from_lane(carla_map, location):
-    """Signed distance (m, positive right) of `location` from the centre of its driving lane, or nan."""
-    wp = driving_waypoint(carla_map, location)
-    if wp is None:
-        return math.nan
-    centre, right = wp.transform.location, wp.transform.get_right_vector()
-    return (location.x - centre.x) * right.x + (location.y - centre.y) * right.y
-
-
 class LaneKeeper:
     """Pure-pursuit lane keeping on the lane with `lane_id` (default: the vehicle's current lane).
 

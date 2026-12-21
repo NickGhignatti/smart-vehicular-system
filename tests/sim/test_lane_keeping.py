@@ -12,7 +12,7 @@ import carla
 import pytest
 
 from svs.sim.ground_truth import nearest_lead_truth
-from svs.sim.traffic import LaneKeeper, lane_route, lateral_offset_from_lane
+from svs.sim.traffic import LaneKeeper, driving_waypoint, lane_route
 from tests import fake_carla
 
 R = 25.0                 # curve radius, m
@@ -74,6 +74,13 @@ def make_car(s, speed, lateral=0.0):
     return car
 
 
+def lane_offset(carla_map, location):
+    """Signed distance (m, positive right) of the location from the centre of its lane."""
+    transform = driving_waypoint(carla_map, location).transform
+    centre, right = transform.location, transform.get_right_vector()
+    return (location.x - centre.x) * right.x + (location.y - centre.y) * right.y
+
+
 def drive(car, keeper, seconds, dt=0.05):
     offsets = []
     for _ in range(int(seconds / dt)):
@@ -81,7 +88,7 @@ def drive(car, keeper, seconds, dt=0.05):
         v = car.v
         car.physics(dt)
         car.v = v                       # constant speed: only steering is under test
-        offsets.append(lateral_offset_from_lane(keeper.map, car.get_location()))
+        offsets.append(lane_offset(keeper.map, car.get_location()))
     return offsets
 
 

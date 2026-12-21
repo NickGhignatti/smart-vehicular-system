@@ -34,7 +34,6 @@ def lead_truth(ego, lead):
         gap_m=gap,
         lateral_m=lateral,
         range_rate_mps=range_rate,
-        ego_speed_mps=speed_mps(ego),
         lead_speed_mps=speed_mps(lead),
     )
 
@@ -107,6 +106,5 @@ def route_lead_truth(ego, vehicle, route_xy, lane_half_width_m=1.75):
         gap_m=gap,
         lateral_m=lead_truth(ego, vehicle).lateral_m,
         range_rate_mps=range_rate,
-        ego_speed_mps=speed_mps(ego),
         lead_speed_mps=speed_mps(vehicle),
     )

@@ -17,7 +17,7 @@ def test_cut_in_frames_are_the_start_the_move_in_and_the_new_lead():
     recording.meta.events = [[1.0, 4.0, "cut_in"]]
     for index, frame in enumerate(recording.frames):
         gap_m = 8.0 if index < 40 else -0.8 if index < 80 else 2.5
-        frame.truth = LeadTruth(gap_m, 0.0, 0.0, 5.0, 5.0)
+        frame.truth = LeadTruth(gap_m, 0.0, 0.0, 5.0)
     assert make_figures.cut_in_frames(recording) == [20, 40, 80]
 
 

@@ -207,14 +207,11 @@ def test_vehicle_like_radar_measurement():
 
 # --- recordings ------------------------------------------------------------------------------------
 
-def test_recording_diagnosis_fields_roundtrip(tmp_path):
+def test_recording_yaw_rate_and_collision_roundtrip(tmp_path):
     rec = Recording(make_meta())
-    rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4)), None, ego_yaw_rate_rps=0.2,
-                         ego_pose=(1.0, 2.0, 90.0), lead_pose=(3.0, 4.0, 91.0),
-                         ego_lane_offset_m=0.3, lead_lane_offset_m=-0.1, collision=True))
+    rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4)), None, ego_yaw_rate_rps=0.2, collision=True))
     f = Recording.load(rec.save(tmp_path / "r.npz")).frames[0]
-    assert (f.ego_yaw_rate_rps, f.ego_pose, f.lead_pose, f.collision) == (0.2, (1.0, 2.0, 90.0), (3.0, 4.0, 91.0), True)
-    assert (f.ego_lane_offset_m, f.lead_lane_offset_m) == (pytest.approx(0.3), pytest.approx(-0.1))
+    assert (f.ego_yaw_rate_rps, f.collision) == (0.2, True)
 
 
 # --- radar association with the track --------------------------------------------------------------

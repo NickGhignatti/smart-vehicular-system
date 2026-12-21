@@ -11,7 +11,7 @@ Scripted vehicles slow down before bends (LaneKeeper.curve_speed).
 
 Ground truth follows the ego lane through curves and junctions (centre line ahead from the
 map, svs.sim.traffic.lane_route), and the frames also store the ego yaw rate (for the curved
-sensor corridors), ego / lead poses and their offset from the lane centre.
+sensor corridors).
 
 The recording is saved to OUTPUT_DIR/recordings/carla/ (also on Ctrl+C).
 """
@@ -41,7 +41,7 @@ from svs.sim.ground_truth import lead_truth, nearest_lead_truth, speed_mps
 from svs.sim.sensors import SensorSync, image_to_bgr, image_to_bgra, radar_to_array, spawn_camera, spawn_radar
 from svs.sim.session import CarlaSession
 from svs.sim.spawn import actor_name, follow_spectator, pick_vehicle_bp, spawn_column
-from svs.sim.traffic import (LaneKeeper, adjacent_lane, lane_route, lateral_offset_from_lane, spawn_in_lane)
+from svs.sim.traffic import LaneKeeper, adjacent_lane, lane_route, spawn_in_lane
 
 log = logging.getLogger(__name__)
 
@@ -171,13 +171,8 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                 else:
                     detections = []
                 points = radar_to_array(data["radar"]) if data.get("radar") is not None else np.empty((0, 4))
-                lead_tf = lead.get_transform()
                 frame_data = FrameData(
                     frame, round(t, 6), ego_v, detections, points, truth, ego_yaw_rate_rps=yaw_rate,
-                    ego_pose=(ego_tf.location.x, ego_tf.location.y, ego_tf.rotation.yaw),
-                    lead_pose=(lead_tf.location.x, lead_tf.location.y, lead_tf.rotation.yaw),
-                    ego_lane_offset_m=lateral_offset_from_lane(carla_map, ego_tf.location),
-                    lead_lane_offset_m=lateral_offset_from_lane(carla_map, lead_tf.location),
                     collision=collided)
                 recording.append(frame_data)
                 result = pipeline.step(frame_data, dt)
