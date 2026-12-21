@@ -21,6 +21,18 @@ def test_scenario_rows_take_medians_and_count_contacts():
     ]
 
 
+def test_quartile_cell_shows_median_and_middle_half_ignoring_nan():
+    assert report_figures.quartile_cell([1, 2, float("nan"), 3, 4, 5], "{:.2f}") == "3.00 (2.00 – 4.00)"
+
+
+def test_human_rows_leave_out_energy_of_slow_windows():
+    def window(distance_m):
+        return {column: "1.0" for _, column, _ in report_figures.HUMAN_COLUMNS} | {"distance_m": distance_m}
+    rows = report_figures.human_rows([window("50"), window("200")], [window("100")])
+    assert rows[0] == ["Jerk [m/s³]", "1.00 (1.00 – 1.00)", "1.00 (1.00 – 1.00)", "1.00 (1.00 – 1.00)"]
+    assert rows[-1][2] == "—"
+
+
 def test_help_lists_both_folders(capsys):
     with pytest.raises(SystemExit):
         report_figures.main(["--help"])

@@ -183,17 +183,7 @@ The same code then computes the metrics for humans and for our system. Two limit
 
 !(90%)[Human drivers and our system](../figures/human-vs-system.png "Median of 783 human windows, of the 146 slowest ones and of our 12 baseline runs.") {#fig-human}
 
-| Metric | Humans, all | Humans, slow | Our system |
-|--------------------------------------|----------------------------|-----------------------------|------------|
-| Jerk [m/s³] | 1.47 (1.20 – 1.78) | 0.93 (0.74 – 1.20) | 0.80 (0.74 – 0.89) |
-| Brake p95 [m/s²] | 1.34 (1.08 – 1.54) | 1.50 (1.26 – 2.00) | 0.55 (0.53 – 0.60) |
-| Cycles / min | 8.0 (5.0 – 10.0) | 3.0 (1.0 – 5.0) | 4.7 (4.6 – 4.7) |
-| Mean gap [m] | 6.5 (4.8 – 8.8) | 4.2 (3.3 – 6.2) | 4.3 (3.6 – 5.0) |
-| TTC min [s] | 1.64 (1.03 – 2.33) | 1.91 (1.40 – 2.69) | 3.33 (2.60 – 3.39) |
-| Time TTC < 2.5 s [s] | 1.1 (0.1 – 2.7) | 0.4 (0.0 – 1.5) | 0.0 (0.0 – 0.0) |
-| Traction [kJ/km] | 515 (415 – 643) | — | 476 (464 – 503) |
-| Braked [kJ/km] | 396 (289 – 551) | — | 284 (252 – 317) |
-"Median (quartiles): NGSIM drivers (783 and 146 windows) and our 12 baseline runs" {#tab-human}
+.include {../tables/human-vs-system.qd}
 
 Compared with human drivers, our system:
 

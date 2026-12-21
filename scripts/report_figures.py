@@ -27,6 +27,13 @@ DRIVING_COLUMNS = (("Jerk [m/s³]", "jerk_rms_mps3", "{:.2f}"), ("Ego / lead acc
                    ("Brake p95 [m/s²]", "decel_p95_mps2", "{:.2f}"), ("Cycles / min", "accel_cycles_per_min", "{:.1f}"),
                    ("TTC min [s]", "min_ttc_s", "{:.2f}"), ("Energy [kJ/km]", "traction_kj_per_km", "{:.0f}"))
 
+# (table header, human_driving.csv column, number format) of the human comparison table
+HUMAN_COLUMNS = (("Jerk [m/s³]", "jerk_rms_mps3", "{:.2f}"), ("Brake p95 [m/s²]", "decel_p95_mps2", "{:.2f}"),
+                 ("Cycles / min", "accel_cycles_per_min", "{:.1f}"), ("Mean gap [m]", "mean_gap_m", "{:.1f}"),
+                 ("TTC min [s]", "min_ttc_s", "{:.2f}"), ("Time TTC < 2.5 s [s]", "time_critical_s", "{:.1f}"),
+                 ("Traction [kJ/km]", "traction_kj_per_km", "{:.0f}"), ("Braked [kJ/km]", "braked_kj_per_km", "{:.0f}"))
+SLOW_WINDOW_MAX_M = 70     # windows this short match the speed of our queue
+
 
 def rows(path):
     with open(path, newline="") as handle:
@@ -72,6 +79,33 @@ def scenario_rows(runs):
                      str(sum(c > 0 for c in contacts)), str(sum(contacts)),
                      str(int(np.nansum([number(r["safety_brakes"]) for r in group])))])
     return body
+
+
+def quartile_cell(values, number_format):
+    """'median (first quartile – third quartile)' of the values, nan ignored."""
+    low, median, high = np.nanpercentile([number(v) for v in values], [25, 50, 75])
+    return f"{number_format.format(median)} ({number_format.format(low)} – {number_format.format(high)})"
+
+
+def slow_windows(human):
+    return [r for r in human if number(r["distance_m"]) <= SLOW_WINDOW_MAX_M]
+
+
+def human_rows(human, system):
+    """One row per metric: all human windows, the slow ones, our runs.
+    Energy of the slow windows is left out: they cover too few metres to measure it."""
+    slow = slow_windows(human)
+    return [[header, quartile_cell([r[column] for r in human], number_format),
+             "—" if column.endswith("_kj_per_km") else quartile_cell([r[column] for r in slow], number_format),
+             quartile_cell([r[column] for r in system], number_format)]
+            for header, column, number_format in HUMAN_COLUMNS]
+
+
+def write_human_table(human_dir):
+    human, system = rows(human_dir / "human_driving.csv"), rows(human_dir / "system_driving.csv")
+    write_table("human-vs-system.qd", ["Metric", "Humans, all", "Humans, slow", "Our system"], human_rows(human, system),
+                f"Median (quartiles): NGSIM drivers ({len(human)} and {len(slow_windows(human))} windows)"
+                f" and our {len(system)} baseline runs", "tab-human")
 
 
 def write_tables(benchmark_dir):
@@ -173,7 +207,7 @@ def sensor_study_driving(benchmark_dir):
 
 def human_vs_system(human_dir):
     human = rows(human_dir / "human_driving.csv")
-    slow = [r for r in human if number(r["distance_m"]) <= 70]
+    slow = slow_windows(human)
     groups = (human, slow, rows(human_dir / "system_driving.csv"))
     panels = (("decel_p95_mps2", "How hard it brakes\nm/s², lower is gentler"),
               ("jerk_rms_mps3", "How jerky the ride is\njerk in m/s³, lower is smoother"),
@@ -206,6 +240,7 @@ def main(argv=None):
     sensor_study_driving(args.benchmark_dir)
     human_vs_system(args.human_dir)
     write_tables(args.benchmark_dir)
+    write_human_table(args.human_dir)
     print("figures in", OUT, "tables in", TABLES)
 
 
