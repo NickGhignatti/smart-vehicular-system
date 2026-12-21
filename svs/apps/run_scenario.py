@@ -66,7 +66,6 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
     stamp = time.strftime("%Y%m%d_%H%M%S")
     out = cfg.output_dir / "recordings" / "carla" / f"{scenario}_{seed}_{stamp}.npz"
     recording = None
-    writer = None
 
     with CarlaSession(cfg.carla) as sim:
         world, carla_map = sim.world, sim.world.get_map()
@@ -101,8 +100,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                  meta.camera_mount_height_m, meta.camera_bumper_offset_m, meta.radar_bumper_offset_m)
         recording = Recording(meta)
         pipeline = Pipeline(cfg, meta, mode, seed=seed)
-        if video:
-            writer = open_video_writer(out.with_suffix(".mp4"), 1.0 / dt, cfg.camera.width, cfg.camera.height)
+        view = HudView(cfg, mode, has_window=display, video_path=out.with_suffix(".mp4") if video else None)
 
         traffic.prepare_cut_in(meta)
         previous_yaw = ego.get_transform().rotation.yaw
@@ -146,28 +144,14 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                 drive_ego(ego_lane, result.command, frame_data, collisions.has_crashed)
                 follow_spectator(sim.spectator, ego.get_transform())
 
-                # --- display ---
                 if step % log_every == 0:
-                    e = result.estimate
-                    log.info("t=%5.1f ego %4.1f km/h | truth gap %s | %s gap %s TTC %s%s%s", t, ego_v * 3.6,
-                             f"{truth.gap_m:5.1f}" if truth else "  -- ", mode,
-                             f"{e.gap_m:5.1f}" if e.confirmed else "  -- ", f"{result.warning.ttc_s:4.1f}",
-                             " (radar only)" if e.radar_only else "", "  WARNING" if result.warning.active else "")
-                if (display or writer is not None) and data.get("rgb") is not None:
-                    hud = draw_warning_hud(image_to_bgr(data["rgb"]), result, mode, cfg.warning, truth)
-                    if writer is not None:
-                        writer.write(hud)
-                    if display:
-                        cv2.imshow("svs run", hud)
-                        if cv2.waitKey(1) & 0xFF == ord("q"):
-                            break
+                    _log_status(t, frame_data, result, mode)
+                if not view.show(data.get("rgb"), result, truth):
+                    break
         except KeyboardInterrupt:
             log.info("Interrupted")
         finally:
-            if writer is not None:
-                writer.release()
-            if display:
-                cv2.destroyAllWindows()
+            view.close()
             if recording is not None and len(recording):
                 recording.save(out)
                 log.info("Recording (%d frames, %.0f s) saved to %s", len(recording), recording.duration_s, out)
@@ -184,6 +168,46 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                 log.warning("Collision sensor fired on %d frames (%s)", contacts,
                             ", ".join(f"{name}: {n}" for name, n in collisions.per_actor.items()))
     return out
+
+
+class HudView:
+    """The camera picture with the HUD on it, in a window and/or a video file (or neither)."""
+
+    def __init__(self, cfg, mode, has_window, video_path=None):
+        self._warning_cfg = cfg.warning
+        self._mode = mode
+        self._has_window = has_window
+        self._writer = None
+        if video_path is not None:
+            self._writer = open_video_writer(video_path, 1.0 / cfg.carla.fixed_delta_seconds,
+                                             cfg.camera.width, cfg.camera.height)
+
+    def show(self, image, result, truth):
+        """Draw one frame; image: carla.Image, or None if it did not arrive (nothing is drawn).
+        False when the user asked to quit with the q key."""
+        if image is None or not (self._has_window or self._writer is not None):
+            return True
+        hud = draw_warning_hud(image_to_bgr(image), result, self._mode, self._warning_cfg, truth)
+        if self._writer is not None:
+            self._writer.write(hud)
+        if not self._has_window:
+            return True
+        cv2.imshow("svs run", hud)
+        return cv2.waitKey(1) & 0xFF != ord("q")
+
+    def close(self):
+        if self._writer is not None:
+            self._writer.release()
+        if self._has_window:
+            cv2.destroyAllWindows()
+
+
+def _log_status(t, frame_data, result, mode):
+    truth, estimate = frame_data.truth, result.estimate
+    log.info("t=%5.1f ego %4.1f km/h | truth gap %s | %s gap %s TTC %s%s%s", t, frame_data.ego_speed_mps * 3.6,
+             f"{truth.gap_m:5.1f}" if truth else "  -- ", mode,
+             f"{estimate.gap_m:5.1f}" if estimate.confirmed else "  -- ", f"{result.warning.ttc_s:4.1f}",
+             " (radar only)" if estimate.radar_only else "", "  WARNING" if result.warning.active else "")
 
 
 def choose_pedals(command, truth, ego_speed_mps, has_crashed):
