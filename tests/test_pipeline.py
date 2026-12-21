@@ -7,7 +7,7 @@ import pytest
 
 from svs.config import load_config
 from svs.pipeline import Pipeline, replay
-from tests.synthetic import following_recording
+from tests.synthetic import following_recording, make_meta
 
 CFG = load_config()
 
@@ -30,6 +30,16 @@ def test_pipeline_outputs_commands(following):
     results = [p.step(f) for f in following.frames[:100]]
     assert all(r.command is not None for r in results)
     assert any(r.estimate.confirmed for r in results)
+
+
+def test_radar_vertical_fov_comes_from_the_recording():
+    meta = make_meta(source="carla", scenario="following", dt=0.05, radar={"vertical_fov": 30.0})
+    assert Pipeline(CFG, meta, "fused").radar_vertical_fov_deg == 30.0
+
+
+def test_radar_vertical_fov_falls_back_to_config_for_old_recordings():
+    meta = make_meta(source="carla", scenario="following", dt=0.05)
+    assert Pipeline(CFG, meta, "fused").radar_vertical_fov_deg == CFG.radar.vertical_fov
 
 
 def test_hud_draws_on_any_step(following):

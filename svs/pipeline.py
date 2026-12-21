@@ -63,6 +63,8 @@ class Pipeline:
         self.cfg = cfg
         self.meta = meta
         self.mode = mode
+        # recordings made before the radar settings were saved fall back to the current config
+        self.radar_vertical_fov_deg = meta.radar.get("vertical_fov", cfg.radar.vertical_fov)
         cam = meta.camera
         pc = cfg.camera_perception
         height = pc.mount_height_m if pc.mount_height_m > 0 else meta.camera_mount_height_m
@@ -101,14 +103,14 @@ class Pipeline:
         estimate = self.estimator.step(dt, camera=camera_gap, radar=radar_gap, ego_accel=ego_accel)
         warning = self.warning.step(dt, estimate, frame.ego_speed_mps)
         neighbours = [m for m in adjacent_lane_objects(points, curvature=curvature)
-                      if vehicle_like(m, cfg.radar_perception, cfg.radar.vertical_fov)]
+                      if vehicle_like(m, cfg.radar_perception, self.radar_vertical_fov_deg)]
         command = self.controller.step(dt, estimate, frame.ego_speed_mps, neighbours, cut_in)
         return StepResult(frame.timestamp, camera, radar, camera_gap, radar_gap, estimate, warning, command,
                           self.camera_tracker.detections, curvature, cut_in)
 
     def _radar_gap(self, m):
         return from_radar(m, self.meta.radar_bumper_offset_m, self.cfg.radar_perception,
-                          self.cfg.radar.vertical_fov, self.cfg.fusion.radar_sigma_scale)
+                          self.radar_vertical_fov_deg, self.cfg.fusion.radar_sigma_scale)
 
     def _associate_radar(self, clusters, dt):
         """Pick the radar object to measure: the nearest one, unless it does not look like a vehicle
