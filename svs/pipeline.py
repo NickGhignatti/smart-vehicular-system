@@ -63,7 +63,6 @@ class Pipeline:
         self.cfg = cfg
         self.meta = meta
         self.mode = mode
-        # recordings made before the radar settings were saved fall back to the current config
         self.radar_vertical_fov_deg = meta.radar.get("vertical_fov", cfg.radar.vertical_fov)
         cam = meta.camera
         pc = cfg.camera_perception
