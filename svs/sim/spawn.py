@@ -17,6 +17,11 @@ def angle_diff_deg(a, b):
     return (a - b + 180.0) % 360.0 - 180.0
 
 
+def actor_name(actor):
+    role = actor.attributes.get("role_name", "")
+    return f"{role} ({actor.type_id})" if role else actor.type_id
+
+
 def pick_vehicle_bp(world, role_name, preferred_ids, rng):
     lib = world.get_blueprint_library()
     bp = None
