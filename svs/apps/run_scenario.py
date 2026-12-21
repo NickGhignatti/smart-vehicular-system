@@ -44,6 +44,7 @@ from svs.sim.traffic_queue import TrafficQueue
 log = logging.getLogger(__name__)
 
 SAFETY_GAP_M = 1.0
+STANDING_SPEED_MPS = 0.1     # below this the ego counts as stopped
 TRUTH_HORIZON_M = 100.0      # how far ahead along the lane the ground truth looks for the lead
 
 
@@ -104,9 +105,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
             writer = open_video_writer(out.with_suffix(".mp4"), 1.0 / dt, cfg.camera.width, cfg.camera.height)
 
         traffic.prepare_cut_in(meta)
-        safety_brakes = 0
         previous_yaw = ego.get_transform().rotation.yaw
-        contacts = 0
         log_every = int(round(1.0 / dt))
         try:
             for step in range(len(plan.lead_speed)):
@@ -127,7 +126,6 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                 else:
                     truth = nearest_lead_truth(ego, traffic.vehicles)
                 collided = collisions.since(frame, t)
-                contacts += collided
 
                 # --- perception input ---
                 if data.get("instance") is not None:
@@ -145,16 +143,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
 
                 traffic.step(t, dt, truth, float(plan.lead_speed[step]))
 
-                # --- ego ---
-                throttle, brake = result.command.throttle, result.command.brake
-                if truth is not None and truth.gap_m < SAFETY_GAP_M and ego_v > 0.1:
-                    throttle, brake = 0.0, 1.0
-                    safety_brakes += 1
-                    frame_data.safety_brake = True
-                if contacts:    # post-collision brake (as on real cars): after any contact, brake and stay stopped
-                    throttle, brake = 0.0, 1.0
-                frame_data.throttle, frame_data.brake = throttle, brake
-                ego.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=ego_lane.steer()))
+                drive_ego(ego_lane, result.command, frame_data, collisions.has_crashed)
                 follow_spectator(sim.spectator, ego.get_transform())
 
                 # --- display ---
@@ -187,12 +176,34 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                     write_csv([row], out.with_name(out.stem + "_driving.csv"))
                     for key, value in row.items():
                         log.info("  %-22s %s", key, f"{value:.2f}" if isinstance(value, float) else value)
+            safety_brakes = sum(f.safety_brake for f in recording)
             if safety_brakes:
                 log.warning("Safety brake used on %d frames (ground-truth gap < %.1f m)", safety_brakes, SAFETY_GAP_M)
+            contacts = sum(f.collision for f in recording)
             if contacts:
                 log.warning("Collision sensor fired on %d frames (%s)", contacts,
                             ", ".join(f"{name}: {n}" for name, n in collisions.per_actor.items()))
     return out
+
+
+def choose_pedals(command, truth, ego_speed_mps, has_crashed):
+    """(throttle, brake, is_safety_brake) for this frame.
+
+    The driver's command holds unless the true gap is below SAFETY_GAP_M while moving, or the ego
+    has touched something: then full brake. Only the first case counts as a safety brake.
+    """
+    is_safety_brake = truth is not None and truth.gap_m < SAFETY_GAP_M and ego_speed_mps > STANDING_SPEED_MPS
+    if is_safety_brake or has_crashed:       # after a contact stay stopped, as real cars do
+        return 0.0, 1.0, is_safety_brake
+    return command.throttle, command.brake, False
+
+
+def drive_ego(ego_lane, command, frame_data, has_crashed):
+    """Apply the pedals and the steering to the ego, and note the pedals in frame_data."""
+    throttle, brake, is_safety_brake = choose_pedals(
+        command, frame_data.truth, frame_data.ego_speed_mps, has_crashed)
+    frame_data.throttle, frame_data.brake, frame_data.safety_brake = throttle, brake, is_safety_brake
+    ego_lane.vehicle.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=ego_lane.steer()))
 
 
 def spawn_collision_sensor(world, parent):
@@ -208,6 +219,11 @@ class CollisionLog:
         self.per_actor = {}         # actor name -> frames in contact
         # Read the event inside the callback: CARLA sensor data is not meant to outlive it.
         sensor.listen(lambda event: self._events.append((event.frame, actor_name(event.other_actor), _impact(event))))
+
+    @property
+    def has_crashed(self):
+        """True from the first contact returned by `since` on."""
+        return bool(self.per_actor)
 
     def since(self, frame, t=0.0):
         """True if a collision was reported up to `frame` and not yet returned; logs the first
