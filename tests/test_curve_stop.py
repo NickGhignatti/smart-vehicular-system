@@ -50,7 +50,7 @@ def test_gap_never_goes_negative_while_coasting_into_the_lead():
     assert min(g for g in gaps if g is not None) >= 0.0
     assert est.gap_rate_mps is None or est.gap_rate_mps >= 0.0     # no closing speed through the lead
     w = ForwardCollisionWarning(WarningConfig())
-    assert w.step(DT, est, 0.0).ttc_s == math.inf
+    assert w.step(DT, est, 0.0).ttc_s == 0.0                # at contact: most critical, not "no lead"
 
 
 # --- tracker: emergency radar-only confirmation ---------------------------------------------
