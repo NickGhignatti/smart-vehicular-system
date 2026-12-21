@@ -159,13 +159,7 @@ In all settings the ego accelerates a bit less than the car ahead (ratio 0.94 â€
 
 The scenario matters much more than the sensors (.ref {tab-scenarios-driving}, 15 runs per scenario).
 
-| Scenario    | Runs | Jerk [m/sÂ³] | Min. TTC [s] | Runs with a contact | Contacts | Safety brakes |
-|-------------|------|-------------|--------------|---------------------|----------|---------------|
-| slow jam | 15 | 1.35 | 3.16 | 0 | 0 | 0 |
-| slow cut-in | 15 | 1.84 | 1.28 | 5 | 5 | 158 |
-| fast jam | 15 | 1.41 | 3.35 | 0 | 0 | 0 |
-| fast cut-in | 15 | 1.77 | 3.31 | 10 | 11 | 98 |
-"Driving metrics by scenario (median over the runs; the other columns are totals)" {#tab-scenarios-driving}
+.include {../tables/driving-by-scenario.qd}
 
 All 16 contacts happen in the cut-in scenarios, in 15 of their 30 runs. There the runner also had to brake for safety 256 times, against none in the jam scenarios.
 In the runs we checked, the cutting car hits the ego on the side, where our front camera and radar cannot see it. They see it only once it is in front.

@@ -20,6 +20,7 @@ CONFIGS = ("baseline", "camera_320", "camera_1280", "radar_1500", "radar_24000")
 CONFIG_LABELS = ("baseline\n640x360, 6000 pts/s", "camera\n320x180", "camera\n1280x720", "radar\n1500 pts/s", "radar\n24000 pts/s")
 COLORS = {"radar": "#0072B2", "camera": "#E69F00", "fused": "#009E73"}   # Okabe-Ito, colour-blind safe
 RANGES = ("0-1.5", "1.5-3", "3-5", "5-50")
+SCENARIO_LABELS = {"slow_jam": "slow jam", "slow_cut_in": "slow cut-in", "fast_jam": "fast jam", "fast_cut_in": "fast cut-in"}
 SETTING_LABELS = ("Baseline", "Camera 320×180", "Camera 1280×720", "Radar 1500 pts/s", "Radar 24000 pts/s")
 # (table header, driving.csv column, number format); each cell is the median over the runs of one setting
 DRIVING_COLUMNS = (("Jerk [m/s³]", "jerk_rms_mps3", "{:.2f}"), ("Ego / lead acc.", "accel_vs_lead", "{:.2f}"),
@@ -56,6 +57,23 @@ def write_table(name, header, body, caption, table_id):
     (TABLES / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def scenario_rows(runs):
+    """One table row per scenario, from driving.csv rows: run count, median jerk and minimum TTC,
+    runs with a contact, total contacts and total safety brakes. Scenarios with no run are left out."""
+    body = []
+    for scenario, label in SCENARIO_LABELS.items():
+        group = [r for r in runs if r["scenario"] == scenario]
+        if not group:
+            continue
+        contacts = [int(number(r["contacts"])) for r in group]
+        body.append([label, str(len(group)),
+                     f"{np.nanmedian([number(r['jerk_rms_mps3']) for r in group]):.2f}",
+                     f"{np.nanmedian([number(r['min_ttc_s']) for r in group]):.2f}",
+                     str(sum(c > 0 for c in contacts)), str(sum(contacts)),
+                     str(int(np.nansum([number(r["safety_brakes"]) for r in group])))])
+    return body
+
+
 def write_tables(benchmark_dir):
     """The three benchmark tables of the results chapter, from the same CSV files as the figures."""
     modes = ("radar", "camera", "fused")
@@ -83,6 +101,12 @@ def write_tables(benchmark_dir):
         body.append([label, *medians, str(int(sum(number(r["contacts"]) for r in runs)))])
     write_table("driving-by-setting.qd", ["Setting", *(h for h, _, _ in DRIVING_COLUMNS), "Hits"], body,
                 "Driving metrics by setting (medians of 12 runs; hits are totals)", "tab-driving")
+
+    all_runs = [r for config in CONFIGS for r in rows(benchmark_dir / config / "report" / "driving.csv")]
+    write_table("driving-by-scenario.qd",
+                ["Scenario", "Runs", "Jerk [m/s³]", "Min. TTC [s]", "Runs with a contact", "Contacts", "Safety brakes"],
+                scenario_rows(all_runs),
+                "Driving metrics by scenario (median over the runs; the other columns are totals)", "tab-scenarios-driving")
 
 
 def estimation_by_range(benchmark_dir):
