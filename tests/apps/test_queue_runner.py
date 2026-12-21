@@ -84,9 +84,9 @@ def test_cut_in_takes_a_car_from_the_adjacent_queue(cfg, frames, caplog, scenari
 
 def test_a_queue_car_sees_a_cutter_whose_tail_is_still_in_its_lane(monkeypatch):
     from types import SimpleNamespace as NS
-    from svs.sim import ground_truth
+    from svs.sim import ground_truth, traffic_queue
     here = NS(distance=lambda other: 5.0)
     car, cutter = NS(get_location=lambda: here), NS(get_location=lambda: here)
     # 1.8 m to the side: two 1.9 m wide cars still overlap
     monkeypatch.setattr(ground_truth, "lead_truth", lambda a, b: NS(gap_m=3.0, lateral_m=1.8))
-    assert run_scenario._car_ahead(car, [car, cutter]).gap_m == 3.0
+    assert traffic_queue._car_ahead(car, [car, cutter]).gap_m == 3.0

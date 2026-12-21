@@ -19,7 +19,6 @@ The recording is saved to OUTPUT_DIR/recordings/carla/ (also on Ctrl+C).
 import dataclasses
 import logging
 import math
-import random
 import time
 from dataclasses import asdict
 
@@ -29,46 +28,23 @@ import numpy as np
 
 from svs.apps.common import bumper_offset, camera_height_above_road, open_video_writer, settle
 from svs.apps.evaluate import write_csv
-from svs.control.speed import AccelToSpeed, SpeedController
 from svs.data.recording import FrameData, Recording, RecordingMeta
 from svs.driving_metrics import driving_row
 from svs.hud import draw_warning_hud
 from svs.perception.detector import InstanceSegmentationDetector, YoloDetector
 from svs.pipeline import Pipeline
-from svs.scenarios import ADJACENT_SLOTS, QUEUE_AHEAD, QUEUE_BEHIND, follower_driver, make_scenario
-from svs.sim.cut_in_scenario import CutInScenario
-from svs.sim.ground_truth import lead_truth, nearest_lead_truth, speed_mps
+from svs.scenarios import make_scenario
+from svs.sim.ground_truth import nearest_lead_truth, speed_mps
 from svs.sim.sensors import SensorSync, image_to_bgr, image_to_bgra, radar_to_array, spawn_camera, spawn_radar
 from svs.sim.session import CarlaSession
-from svs.sim.spawn import actor_name, follow_spectator, pick_vehicle_bp, spawn_column
-from svs.sim.traffic import LaneKeeper, adjacent_lane, lane_route, spawn_in_lane
+from svs.sim.spawn import actor_name, follow_spectator
+from svs.sim.traffic import LaneKeeper, lane_route
+from svs.sim.traffic_queue import TrafficQueue
 
 log = logging.getLogger(__name__)
 
 SAFETY_GAP_M = 1.0
-ADJACENT_SPEED_FACTOR = 0.85     # the adjacent lane crawls a bit slower than ours
 TRUTH_HORIZON_M = 100.0      # how far ahead along the lane the ground truth looks for the lead
-TRAFFIC_HALF_WIDTH_M = 2.2   # a traffic car sees what overlaps its side, e.g. a car halfway through a lane change
-TRAFFIC_MODELS = ("vehicle.audi.a2", "vehicle.nissan.micra", "vehicle.toyota.prius")
-
-
-class ScriptedVehicle:
-    """A vehicle driven by a speed target + lane keeping."""
-
-    def __init__(self, carla_map, actor, lane_id=None):
-        self.actor = actor
-        self.speed = SpeedController()
-        self.reference = AccelToSpeed()
-        self.lane = LaneKeeper(carla_map, actor, lane_id)
-
-    def drive(self, dt, target_speed):
-        target_speed = min(target_speed, self.lane.curve_speed())
-        throttle, brake = self.speed.step(dt, speed_mps(self.actor), target_speed)
-        self.actor.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=self.lane.steer()))
-
-    def drive_accel(self, dt, accel):
-        """For drivers that output an acceleration (IDM)."""
-        self.drive(dt, self.reference.step(dt, accel, speed_mps(self.actor)))
 
 
 def _weather(name):
@@ -86,7 +62,6 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
         cfg = dataclasses.replace(cfg, camera_perception=pcfg)
     dt = cfg.carla.fixed_delta_seconds
     plan = make_scenario(scenario, seed, seconds, dt)
-    rng = np.random.default_rng(seed)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     out = cfg.output_dir / "recordings" / "carla" / f"{scenario}_{seed}_{stamp}.npz"
     recording = None
@@ -96,17 +71,8 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
         world, carla_map = sim.world, sim.world.get_map()
         world.set_weather(_weather(weather))
 
-        spacing = plan.initial_gap_m + 4.5
-        ego, column, start_wp = spawn_column(world, random.Random(seed), QUEUE_AHEAD, gap_m=spacing)
-        sim.track(ego)
-        for car in column:
-            sim.track(car)
-        lead = column[-1]                      # the car right in front of the ego
-        vehicles = list(column)
-        lead_driver = ScriptedVehicle(carla_map, column[0])     # only the leader follows the profile
-        followers = [(ScriptedVehicle(carla_map, car), follower_driver(plan, i))
-                     for i, car in enumerate(column) if i > 0]
-        traffic, cut_in_car = _spawn_traffic(world, carla_map, plan, start_wp, sim, vehicles, rng, spacing)
+        traffic = TrafficQueue(sim, plan, seed)
+        ego = traffic.ego
         ego_lane = LaneKeeper(carla_map, ego)
         # Sensors: RGB (+ aligned instance segmentation) camera and radar.
         sync = SensorSync(timeout=cfg.sensor_timeout)
@@ -137,7 +103,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
         if video:
             writer = open_video_writer(out.with_suffix(".mp4"), 1.0 / dt, cfg.camera.width, cfg.camera.height)
 
-        cut_in = CutInScenario(carla_map, ego, lead, cut_in_car, plan, meta)
+        traffic.prepare_cut_in(meta)
         safety_brakes = 0
         previous_yaw = ego.get_transform().rotation.yaw
         contacts = 0
@@ -157,9 +123,9 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                     start = (lane_wp.previous(5.0) or [lane_wp])[0]
                     route = lane_route(start, TRUTH_HORIZON_M + 5.0, lane_id=ego_lane.lane_id)
                     half = 0.5 * lane_wp.lane_width
-                    truth = nearest_lead_truth(ego, vehicles, half, route_xy=route)
+                    truth = nearest_lead_truth(ego, traffic.vehicles, half, route_xy=route)
                 else:
-                    truth = nearest_lead_truth(ego, vehicles)
+                    truth = nearest_lead_truth(ego, traffic.vehicles)
                 collided = collisions.since(frame, t)
                 contacts += collided
 
@@ -177,16 +143,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
                 recording.append(frame_data)
                 result = pipeline.step(frame_data, dt)
 
-                # --- scripted traffic ---
-                lead_driver.drive(dt, float(plan.lead_speed[step]))
-                for (car, car_driver), ahead in zip(followers, column):      # column[k] is in front of followers[k]
-                    seen = lead_truth(car.actor, ahead)
-                    car.drive_accel(dt, car_driver.accel(speed_mps(car.actor), seen.gap_m, seen.lead_speed_mps))
-                for car, car_driver in traffic:
-                    ahead = _car_ahead(car.actor, [ego, *vehicles])
-                    car.drive_accel(dt, car_driver.accel(speed_mps(car.actor), ahead.gap_m if ahead else None,
-                                                         ahead.lead_speed_mps if ahead else 0.0))
-                cut_in.step(t, dt, truth, ADJACENT_SPEED_FACTOR * float(plan.lead_speed[step]))
+                traffic.step(t, dt, truth, float(plan.lead_speed[step]))
 
                 # --- ego ---
                 throttle, brake = result.command.throttle, result.command.brake
@@ -274,48 +231,3 @@ def _impact(event):
     lon, lat = imp.x * fwd.x + imp.y * fwd.y, imp.x * right.x + imp.y * right.y
     kind = "front/rear" if abs(lon) >= abs(lat) else ("side (from the left)" if lat < 0 else "side (from the right)")
     return f", {kind} impact, impulse {math.hypot(lon, lat):.0f} N*s"
-
-
-def _car_ahead(car, pool, radius_m=40.0):
-    """Truth of the nearest vehicle ahead of `car` in its lane (its heading axis), among pool."""
-    here = car.get_location()
-    near = [v for v in pool if v is not car and v.get_location().distance(here) < radius_m]
-    return nearest_lead_truth(car, near, TRAFFIC_HALF_WIDTH_M)
-
-
-def _spawn_traffic(world, carla_map, plan, start_wp, sim, vehicles, rng, spacing):
-    """QUEUE_BEHIND cars behind the ego, and a queue in one adjacent lane.
-
-    Returns ([(ScriptedVehicle, DriverModel)], front car of the adjacent queue or None): that car is
-    driven by CutInScenario. Cars that cannot be spawned are skipped with a warning.
-    """
-    traffic = []
-    cut_in_car = None
-
-    def spawn(role, offset, lane_wp=None):
-        bp = pick_vehicle_bp(world, role, TRAFFIC_MODELS, rng)
-        actor = spawn_in_lane(world, bp, start_wp, offset, lane_wp)
-        if actor is None:
-            log.warning("Could not spawn %s (%+.0f m from the ego)", role, offset)
-            return None
-        sim.track(actor)
-        vehicles.append(actor)
-        return ScriptedVehicle(carla_map, actor, lane_wp.lane_id if lane_wp else None)
-
-    for k in range(1, QUEUE_BEHIND + 1):
-        car = spawn(f"svs_behind_{k}", -spacing * k)
-        if car is not None:
-            traffic.append((car, follower_driver(plan, 100 + k)))
-    lane = adjacent_lane(start_wp)
-    if lane is None:
-        log.warning("No adjacent lane: no queue beside the ego")
-    else:
-        first, last = ADJACENT_SLOTS
-        queue = [spawn(f"svs_queue_{lane.lane_id}_{slot}", (slot + 0.5) * spacing, lane)
-                 for slot in range(last, first - 1, -1)]                       # front to back
-        queue = [car for car in queue if car is not None]
-        if queue:
-            cut_in_car = queue[0]
-            traffic += [(car, follower_driver(plan, 200 + i)) for i, car in enumerate(queue) if i > 0]
-    log.info("Traffic: %d more cars behind and beside the ego", len(traffic) + (cut_in_car is not None))
-    return traffic, cut_in_car
