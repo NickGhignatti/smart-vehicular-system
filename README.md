@@ -47,7 +47,7 @@ Activate the venv (`.venv\Scripts\activate` on Windows, `source .venv/bin/activa
 | `evaluate` | no | replays recordings in every mode: metrics table + report figures in `outputs/report/`; `driving.csv` with comfort / safety / energy |
 | `calibrate` | no | sensor bias / noise from recordings -> `calibration.json` |
 | `tune` | no | grid search of filter / warning parameters -> `best.json` |
-| `human-baseline` | no | scores real drivers (NGSIM csv) and our recordings with the same metrics -> csv + box plots in `outputs/human/` |
+| `human-baseline` | no | scores real drivers (NGSIM csv) and our recordings with the same metrics -> csv in `outputs/human/` |
 
 Examples:
 

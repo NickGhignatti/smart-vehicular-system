@@ -62,10 +62,8 @@ def test_width_sigma_combines_pixel_and_width_uncertainty():
     assert no_px == pytest.approx(2.0)
 
 
-def test_bearing_and_lateral_offset():
+def test_lateral_offset_is_positive_to_the_right():
     cam = PinholeCamera(640, 360, 60.0, 1.4, pitch_deg=0.0)
     u = cam.project([[20.0, 2.0, 0.0]])[0, 0]
-    assert cam.bearing(u) == pytest.approx(math.atan2(2.0, 20.0))
     assert cam.lateral_offset(u, 20.0) == pytest.approx(2.0)
-    # Positive to the right, as CARLA's radar azimuth.
-    assert cam.bearing(cam.cx + 10) > 0
+    assert cam.lateral_offset(cam.cx + 10, 20.0) > 0

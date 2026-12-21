@@ -36,7 +36,7 @@ def test_from_radar_shifts_to_bumper_and_models_noise():
 
 def test_from_camera_scales_sigma():
     m = CameraMeasurement(1, 0.0, (0, 0, 1, 1), "car", 1.0, gap_m=12.0, sigma_m=0.5,
-                          azimuth_rad=0.0, lateral_m=-0.2, method="ground")
+                          lateral_m=-0.2)
     g = from_camera(m, sigma_scale=2.0)
     assert (g.source, g.gap_m, g.sigma_gap_m, g.lateral_m, g.rate_mps) == ("camera", 12.0, 1.0, -0.2, None)
 

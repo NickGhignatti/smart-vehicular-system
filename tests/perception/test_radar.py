@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from svs.perception.radar import (RadarMeasurement, _front_corridor_mask, to_cartesian, adjacent_lane_objects,
-                                  extract_radar_measurements)
+                                  radar_clusters)
 
 
 def make_points(*rows):
@@ -121,7 +121,7 @@ def test_empty_input():
     assert mask.shape == (0,)
 
 
-# extract_radar_measurements
+# radar_clusters
 
 
 def lead_points(velocity=4.2):
@@ -130,52 +130,52 @@ def lead_points(velocity=4.2):
             (24.0, 0.0, 0.0, velocity), (25.0, 0.0, 0.0, velocity)]
 
 
-def test_empty_array_returns_none():
-    assert extract_radar_measurements(np.empty((0, 4))) is None
+def test_empty_array_gives_no_cluster():
+    assert radar_clusters(np.empty((0, 4))) == []
 
 
-def test_no_point_in_corridor_returns_none():
+def test_no_point_in_corridor_gives_no_cluster():
     points = make_points((18.0, 12.0, 0.0, 1.0), (25.0, 14.0, 0.0, 1.0), (0.5, 0.0, 0.0, 1.0))
-    assert extract_radar_measurements(points) is None
+    assert radar_clusters(points) == []
 
 
 def test_returns_radar_measurement():
-    result = extract_radar_measurements(make_points(*lead_points()))
+    result = radar_clusters(make_points(*lead_points()))[0]
     assert isinstance(result, RadarMeasurement)
 
 
 def test_percentile_zero_gives_nearest_point():
-    result = extract_radar_measurements(make_points(*lead_points()), percentile=0)
+    result = radar_clusters(make_points(*lead_points()), percentile=0)[0]
     assert result.range_m == pytest.approx(23.0, abs=1e-6)
 
 
 def test_percentile_fifty_gives_median():
-    result = extract_radar_measurements(make_points(*lead_points()), percentile=50)
+    result = radar_clusters(make_points(*lead_points()), percentile=50)[0]
     assert result.range_m == pytest.approx(23.4, abs=1e-6)
 
 
 def test_default_percentile_is_between_nearest_point_and_median():
-    result = extract_radar_measurements(make_points(*lead_points()))
+    result = radar_clusters(make_points(*lead_points()))[0]
     assert 23.0 <= result.range_m <= 23.4
 
 
 def test_range_is_longitudinal_not_ray_length():
     # depth 10 m at 5 deg (y = 0.87 m, inside the corridor): forward distance is 10 * cos(5 deg).
     points = make_points((10.0, 5.0, 0.0, 0.0))
-    result = extract_radar_measurements(points, percentile=50)
+    result = radar_clusters(points, percentile=50)[0]
     assert result.range_m == pytest.approx(10.0 * np.cos(np.radians(5.0)), abs=1e-6)
 
 
 def test_range_rate_has_carla_velocity_sign():
     # CARLA velocity is negative when closing in, like range_rate: passed through unchanged.
-    closing = extract_radar_measurements(make_points(*lead_points(velocity=-4.2)))
-    opening = extract_radar_measurements(make_points(*lead_points(velocity=2.0)))
+    closing = radar_clusters(make_points(*lead_points(velocity=-4.2)))[0]
+    opening = radar_clusters(make_points(*lead_points(velocity=2.0)))[0]
     assert closing.range_rate_mps == pytest.approx(-4.2, abs=1e-6)
     assert opening.range_rate_mps == pytest.approx(2.0, abs=1e-6)
 
 
 def test_range_rate_zero_when_same_speed():
-    result = extract_radar_measurements(make_points(*lead_points(velocity=0.0)))
+    result = radar_clusters(make_points(*lead_points(velocity=0.0)))[0]
     assert result.range_rate_mps == pytest.approx(0.0, abs=1e-9)
 
 
@@ -183,62 +183,62 @@ def test_range_rate_corrects_projection_on_axis():
     # Lead closing in at 4.2 m/s along the road, seen at different angles inside the corridor:
     # the radial velocity is 4.2 * cos(angle), the corrected longitudinal one must be 4.2.
     rows = [(25.0, az, 0.0, -4.2 * np.cos(np.radians(az))) for az in (-3.0, 0.0, 2.0, 3.0)]
-    result = extract_radar_measurements(make_points(*rows))
+    result = radar_clusters(make_points(*rows))[0]
     assert result.range_rate_mps == pytest.approx(-4.2, abs=1e-6)
 
 
 def test_range_rate_is_robust_to_a_spurious_velocity():
     rows = lead_points(velocity=-4.2) + [(24.0, 0.0, 0.0, -40.0)]
-    result = extract_radar_measurements(make_points(*rows))
+    result = radar_clusters(make_points(*rows))[0]
     assert result.range_rate_mps == pytest.approx(-4.2, abs=1e-6)
 
 
 def test_points_outside_corridor_do_not_affect_measurement():
-    clean = extract_radar_measurements(make_points(*lead_points()))
+    clean = radar_clusters(make_points(*lead_points()))[0]
     clutter = [
         (18.0, 12.0, 0.0, 99.0),   # next lane
         (12.7, 0.0, -4.5, 99.0),   # road
         (25.0, 14.0, 0.0, 99.0),   # guardrail
         (0.6, 0.0, 0.0, 99.0),     # own hood
     ]
-    noisy = extract_radar_measurements(make_points(*(lead_points() + clutter)))
+    noisy = radar_clusters(make_points(*(lead_points() + clutter)))[0]
     assert noisy == clean
 
 
 def test_vehicle_behind_the_lead_does_not_affect_measurement():
     # more points than the lead, own velocity and y (45 m * sin(1.5 deg) = 1.18 m, inside the corridor)
     far_vehicle = [(45.0, 1.5, 0.0, -2.0)] * 6
-    clean = extract_radar_measurements(make_points(*lead_points()))
-    both = extract_radar_measurements(make_points(*(lead_points() + far_vehicle)))
+    clean = radar_clusters(make_points(*lead_points()))[0]
+    both = radar_clusters(make_points(*(lead_points() + far_vehicle)))[0]
     assert both == clean
 
 
 def test_n_points_counts_only_corridor_detections():
     rows = lead_points() + [(18.0, 12.0, 0.0, 1.0), (0.6, 0.0, 0.0, 1.0)]
-    result = extract_radar_measurements(make_points(*rows))
+    result = radar_clusters(make_points(*rows))[0]
     assert result.n_points == 5
 
 
 def test_lateral_is_median_and_keeps_its_sign():
     # y = 20 * sin(3 deg) = 1.047 m, all on the same side.
     rows = [(20.0, 3.0, 0.0, 0.0)] * 3
-    result = extract_radar_measurements(make_points(*rows))
+    result = radar_clusters(make_points(*rows))[0]
     assert result.lateral_m == pytest.approx(20.0 * np.sin(np.radians(3.0)), abs=1e-6)
 
-    mirrored = extract_radar_measurements(make_points(*[(20.0, -3.0, 0.0, 0.0)] * 3))
+    mirrored = radar_clusters(make_points(*[(20.0, -3.0, 0.0, 0.0)] * 3))[0]
     assert mirrored.lateral_m == pytest.approx(-result.lateral_m, abs=1e-9)
 
 
 def test_values_are_plain_python_numbers():
-    result = extract_radar_measurements(make_points(*lead_points()))
+    result = radar_clusters(make_points(*lead_points()))[0]
     assert type(result.range_m) is float
     assert type(result.range_rate_mps) is float
     assert type(result.lateral_m) is float
     assert type(result.n_points) is int
 
 
-def test_extract_does_not_modify_input():
+def test_clusters_do_not_modify_input():
     points = make_points(*lead_points())
     before = points.copy()
-    extract_radar_measurements(points)
+    radar_clusters(points)[0]
     np.testing.assert_array_equal(points, before)

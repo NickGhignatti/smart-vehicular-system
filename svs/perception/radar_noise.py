@@ -6,7 +6,7 @@ be a perfect sensor and the fusion study would be meaningless. All effects are s
 configured in RadarPerceptionConfig, and applied identically in live runs and replays.
 
 Velocity sign: points use CARLA's convention (negative = moving towards the sensor, the range
-rate), the same one svs.perception.radar.extract_radar_measurements assumes.
+rate), the same one svs.perception.radar.radar_clusters assumes.
 """
 
 import numpy as np

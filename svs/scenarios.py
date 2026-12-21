@@ -11,6 +11,7 @@ stops, over and over; every other car follows the one in front with its own IDM 
 """
 
 import math
+from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -95,15 +96,15 @@ class DriverModel:
 
     def __init__(self, params, dt):
         self.p = params
-        self._delay = max(1, int(round(params.reaction_s / dt)))
-        self._seen = []
+        delay = max(1, int(round(params.reaction_s / dt)))
+        self._seen = deque(maxlen=delay)      # [0] is what the driver saw one reaction time ago
 
     def accel(self, speed, gap, lead_speed):
         """Desired acceleration given what the driver perceives (gap = None: no lead)."""
         p = self.p
         # Perception with reaction delay.
         self._seen.append((gap, lead_speed))
-        gap, lead_speed = self._seen[-self._delay] if len(self._seen) >= self._delay else self._seen[0]
+        gap, lead_speed = self._seen[0]
 
         free = p.max_accel * (1.0 - (speed / p.desired_speed) ** 4)
         if gap is None:

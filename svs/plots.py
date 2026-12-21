@@ -153,8 +153,7 @@ def plot_summary(summary, path):
         values = [row[key] for row in summary]
         x = np.arange(len(modes))
         bars = ax.bar(x, [0 if (v is None or (isinstance(v, float) and math.isnan(v))) else v for v in values],
-                      width=0.68, color=[COLORS[m] for m in modes], edgecolor=SURFACE, linewidth=2,
-                      hatch=None)
+                      width=0.68, color=[COLORS[m] for m in modes], edgecolor=SURFACE, linewidth=2)
         for bar, mode in zip(bars, modes):
             if mode.endswith("_raw"):
                 bar.set_hatch("////")

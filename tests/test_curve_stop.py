@@ -21,7 +21,7 @@ from svs.config import WarningConfig
 from svs.fusion.measurements import GapMeasurement, vehicle_like
 from svs.fusion.tracker import LeadTracker
 from svs.perception.lead_selector import LeadSelector
-from svs.perception.radar import RadarMeasurement, extract_radar_measurements, path_lateral
+from svs.perception.radar import RadarMeasurement, radar_clusters, path_lateral
 from svs.pipeline import path_curvature
 from tests.synthetic import CAMERA, car_detection, make_meta
 
@@ -180,8 +180,8 @@ def test_curved_corridor_radar_keeps_the_lead_and_drops_the_rail_ahead():
     k = 1 / 25
     lead_y = float(path_lateral(14.0, k))                 # lead on the bend, 4 m to the right
     points = np.vstack([lead_points(14.0, lead_y), rail_points(12.0, 0.0)])   # rail straight ahead
-    straight = extract_radar_measurements(points)
-    curved = extract_radar_measurements(points, curvature=k)
+    straight = radar_clusters(points)[0]
+    curved = radar_clusters(points, curvature=k)[0]
     assert straight.range_m == pytest.approx(12.0, abs=0.3)   # the rail is "the lead"
     assert curved.range_m == pytest.approx(14.0, abs=0.3) and curved.top_m > 0.1
 
@@ -220,7 +220,6 @@ def test_recording_diagnosis_fields_roundtrip(tmp_path):
 # --- radar association with the track --------------------------------------------------------------
 
 def test_radar_measures_the_tracked_lead_behind_low_clutter():
-    from svs.perception.radar import radar_clusters
     from svs.pipeline import Pipeline
     cfg = with_overrides(load_config(), {"radar_perception.ghosts_per_minute": 0.0,
                                          "radar_perception.frame_dropout": 0.0})

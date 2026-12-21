@@ -7,11 +7,7 @@ Usage: python -m svs human-baseline OUR_RECORDINGS NGSIM_CSV [NGSIM_CSV ...] [--
 
 import csv
 
-import matplotlib
 import numpy as np
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 from svs.apps.evaluate import write_csv
 from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta
@@ -23,9 +19,6 @@ WINDOW_S = 60.0                  # length of one scored window
 STOP_AND_GO_MAX_MPS = 30 / 3.6   # a stop-and-go window never goes faster than this ...
 STANDSTILL_MPS = 0.5             # ... and the follower stands still at least once
 SMOOTHING_S = 1.0                # NGSIM speeds are noisy: at 0.5 s the noise alone scores as jerk (3.2 vs 1.5 m/s³)
-PLOTTED = (("jerk_rms_mps3", "Jerk RMS (m/s³)"), ("decel_p95_mps2", "Braking, 95th percentile (m/s²)"),
-           ("accel_cycles_per_min", "Accelerate-brake cycles per minute"), ("mean_gap_m", "Mean gap (m)"),
-           ("min_ttc_s", "Minimum time to collision (s)"), ("traction_kj_per_km", "Traction energy (kJ/km)"))
 
 
 def read_vehicles(path):
@@ -106,34 +99,12 @@ def human_rows(paths, cfg):
     return rows
 
 
-def _column(rows, name):
-    values = np.array([float(row[name]) for row in rows])
-    return values[np.isfinite(values)]
-
-
-def plot_comparison(human, ours, path):
-    """One box plot per metric: real human followers against our system."""
-    fig, axes = plt.subplots(2, 3, figsize=(11, 6.5))
-    labels = [f"Human drivers\n(NGSIM, {len(human)} windows)", f"Our system\n({len(ours)} runs)"]
-    for ax, (name, title) in zip(axes.flat, PLOTTED):
-        boxes = ax.boxplot([_column(human, name), _column(ours, name)], tick_labels=labels, patch_artist=True,
-                           showfliers=False, medianprops={"color": "black"})
-        for patch, color in zip(boxes["boxes"], ("#c8c8c8", "#4c78a8")):
-            patch.set_facecolor(color)
-        ax.set_title(title, fontsize=10)
-        ax.tick_params(axis="x", labelsize=8)
-        ax.grid(axis="y", alpha=0.3)
-    fig.tight_layout()
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
-
-
 def our_rows(paths, cfg):
     return [{"recording": path.stem, **driving_metrics(Recording.load(path), cfg, SMOOTHING_S)} for path in paths]
 
 
 def run(cfg, ngsim_paths, our_paths, out_dir):
-    """Score the NGSIM windows and our recordings with the same metrics; write both csv files and the plot."""
+    """Score the NGSIM windows and our recordings with the same metrics; write both csv files."""
     rows = human_rows(ngsim_paths, cfg)
     if not rows:
         raise SystemExit(f"No stop-and-go window of {WINDOW_S:.0f} s found in {ngsim_paths}")
@@ -141,6 +112,5 @@ def run(cfg, ngsim_paths, our_paths, out_dir):
     ours = our_rows(our_paths, cfg)
     write_csv(rows, out_dir / "human_driving.csv")
     write_csv(ours, out_dir / "system_driving.csv")
-    plot_comparison(rows, ours, out_dir / "human_vs_system.png")
     print(f"{len(rows)} stop-and-go windows of {WINDOW_S:.0f} s -> {out_dir}")
 

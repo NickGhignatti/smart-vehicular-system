@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from svs.config import RadarPerceptionConfig
-from svs.perception.radar import extract_radar_measurements
+from svs.perception.radar import radar_clusters
 from svs.perception.radar_noise import RadarDegrader
 
 
@@ -40,7 +40,7 @@ def test_radar_target_noise_does_not_average_away_with_more_points():
 
     def spread(points):
         deg = RadarDegrader(cfg, np.random.default_rng(5))
-        return np.std([extract_radar_measurements(deg.apply(lead_points(n=points), 0.0, 0.05)).range_m
+        return np.std([radar_clusters(deg.apply(lead_points(n=points), 0.0, 0.05))[0].range_m
                        for _ in range(400)])
 
     assert spread(10) == pytest.approx(0.10, abs=0.02)
@@ -54,5 +54,5 @@ def test_radar_ghost_hijacks_nearest_cluster():
     deg = RadarDegrader(ghosts, np.random.default_rng(3))
     for _ in range(3):
         out = deg.apply(lead_points(depth=45.0, closing=0.0), 8.0, 0.05)
-    m = extract_radar_measurements(out)
+    m = radar_clusters(out)[0]
     assert m.range_m < 41 and m.range_rate_mps < -7
