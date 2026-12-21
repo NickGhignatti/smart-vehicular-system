@@ -45,6 +45,7 @@ log = logging.getLogger(__name__)
 
 SAFETY_GAP_M = 1.0
 STANDING_SPEED_MPS = 0.1     # below this the ego counts as stopped
+ROUTE_START_BEHIND_M = 5.0
 TRUTH_HORIZON_M = 100.0      # how far ahead along the lane the ground truth looks for the lead
 
 
@@ -57,117 +58,145 @@ def _weather(name):
 
 def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
         detector_name=None, weather="ClearNoon", display=True, video=False, metrics=False):
-    pcfg = cfg.camera_perception
+    """Drive one scenario and return the path of its recording (saved also on Ctrl+C or an error)."""
     if detector_name:
-        pcfg = dataclasses.replace(pcfg, detector=detector_name)
-        cfg = dataclasses.replace(cfg, camera_perception=pcfg)
+        cfg = dataclasses.replace(
+            cfg, camera_perception=dataclasses.replace(cfg.camera_perception, detector=detector_name))
     dt = cfg.carla.fixed_delta_seconds
+    log_every_frames = int(round(1.0 / dt))
     plan = make_scenario(scenario, seed, seconds, dt)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     out = cfg.output_dir / "recordings" / "carla" / f"{scenario}_{seed}_{stamp}.npz"
-    recording = None
 
     with CarlaSession(cfg.carla) as sim:
-        world, carla_map = sim.world, sim.world.get_map()
-        world.set_weather(_weather(weather))
-
+        sim.world.set_weather(_weather(weather))
         traffic = TrafficQueue(sim, plan, seed)
-        ego = traffic.ego
-        ego_lane = LaneKeeper(carla_map, ego)
-        # Sensors: RGB (+ aligned instance segmentation) camera and radar.
-        sync = SensorSync(timeout=cfg.sensor_timeout)
-        rgb_camera = sim.track(spawn_camera(world, ego, cfg.camera))
-        sync.add("rgb", rgb_camera)
-        if pcfg.detector == "instance":
-            sync.add("instance", sim.track(spawn_camera(world, ego, cfg.camera, role_name="svs_front_instance",
-                                                        blueprint="sensor.camera.instance_segmentation")))
-            clean_detector, yolo = InstanceSegmentationDetector(pcfg.instance_min_pixels), None
-        else:
-            clean_detector, yolo = None, YoloDetector(pcfg)
-        sync.add("radar", sim.track(spawn_radar(world, ego, cfg.radar)))
-        collisions = CollisionLog(sim.track(spawn_collision_sensor(world, ego)))
-        settle(sim, sync)          # cars rest on the road before measuring the camera height
-
-        meta = RecordingMeta(
-            source="carla", scenario=scenario, seed=seed, dt=dt, camera=asdict(cfg.camera),
-            camera_mount_height_m=camera_height_above_road(world, rgb_camera),
-            camera_bumper_offset_m=bumper_offset(ego, cfg.camera.x),
-            radar_bumper_offset_m=bumper_offset(ego, cfg.radar.x),
-            detector=pcfg.detector, events=list(plan.events), radar=asdict(cfg.radar),
-            notes=f"map={carla_map.name} weather={weather} mode={mode} "
-                  f"carla={sim.client.get_server_version()}")
-        log.info("Camera %.2f m above road; bumper offsets camera %.2f m, radar %.2f m",
-                 meta.camera_mount_height_m, meta.camera_bumper_offset_m, meta.radar_bumper_offset_m)
+        ego_lane = LaneKeeper(sim.world.get_map(), traffic.ego)
+        sensors = EgoSensors(sim, cfg, ego_lane, traffic.vehicles)
+        meta = _recording_meta(sim, cfg, plan, sensors, notes=f"weather={weather} mode={mode}")
+        traffic.prepare_cut_in(meta)
         recording = Recording(meta)
         pipeline = Pipeline(cfg, meta, mode, seed=seed)
         view = HudView(cfg, mode, has_window=display, video_path=out.with_suffix(".mp4") if video else None)
-
-        traffic.prepare_cut_in(meta)
-        previous_yaw = ego.get_transform().rotation.yaw
-        log_every = int(round(1.0 / dt))
         try:
-            for step in range(len(plan.lead_speed)):
-                frame = sim.tick()
-                data = sync.get(frame)
+            for step, lead_speed_mps in enumerate(plan.lead_speed):
                 t = step * dt
-                ego_v = speed_mps(ego)
-                ego_tf = ego.get_transform()
-                yaw_rate = math.radians((ego_tf.rotation.yaw - previous_yaw + 180.0) % 360.0 - 180.0) / dt
-                previous_yaw = ego_tf.rotation.yaw
-                lane_wp = ego_lane.lane_waypoint()
-                if lane_wp is not None:
-                    # Start the centre line a bit behind the ego so its own projection is on it.
-                    start = (lane_wp.previous(5.0) or [lane_wp])[0]
-                    route = lane_route(start, TRUTH_HORIZON_M + 5.0, lane_id=ego_lane.lane_id)
-                    half = 0.5 * lane_wp.lane_width
-                    truth = nearest_lead_truth(ego, traffic.vehicles, half, route_xy=route)
-                else:
-                    truth = nearest_lead_truth(ego, traffic.vehicles)
-                collided = collisions.since(frame, t)
-
-                # --- perception input ---
-                if data.get("instance") is not None:
-                    detections = clean_detector.clean_boxes(image_to_bgra(data["instance"]))
-                elif yolo is not None and data.get("rgb") is not None:
-                    detections = yolo.detect({"rgb": image_to_bgr(data["rgb"])})
-                else:
-                    detections = []
-                points = radar_to_array(data["radar"]) if data.get("radar") is not None else np.empty((0, 4))
-                frame_data = FrameData(
-                    frame, round(t, 6), ego_v, detections, points, truth, ego_yaw_rate_rps=yaw_rate,
-                    collision=collided)
+                frame_data, image = sensors.read(sim.tick(), t)
                 recording.append(frame_data)
                 result = pipeline.step(frame_data, dt)
-
-                traffic.step(t, dt, truth, float(plan.lead_speed[step]))
-
-                drive_ego(ego_lane, result.command, frame_data, collisions.has_crashed)
-                follow_spectator(sim.spectator, ego.get_transform())
-
-                if step % log_every == 0:
+                traffic.step(t, dt, frame_data.truth, float(lead_speed_mps))
+                drive_ego(ego_lane, result.command, frame_data, sensors.collisions.has_crashed)
+                follow_spectator(sim.spectator, traffic.ego.get_transform())
+                if step % log_every_frames == 0:
                     _log_status(t, frame_data, result, mode)
-                if not view.show(data.get("rgb"), result, truth):
+                if not view.show(image, result, frame_data.truth):
                     break
         except KeyboardInterrupt:
             log.info("Interrupted")
         finally:
             view.close()
-            if recording is not None and len(recording):
-                recording.save(out)
-                log.info("Recording (%d frames, %.0f s) saved to %s", len(recording), recording.duration_s, out)
-                if metrics:
-                    row = driving_row(recording, cfg)
-                    write_csv([row], out.with_name(out.stem + "_driving.csv"))
-                    for key, value in row.items():
-                        log.info("  %-22s %s", key, f"{value:.2f}" if isinstance(value, float) else value)
-            safety_brakes = sum(f.safety_brake for f in recording)
-            if safety_brakes:
-                log.warning("Safety brake used on %d frames (ground-truth gap < %.1f m)", safety_brakes, SAFETY_GAP_M)
-            contacts = sum(f.collision for f in recording)
-            if contacts:
-                log.warning("Collision sensor fired on %d frames (%s)", contacts,
-                            ", ".join(f"{name}: {n}" for name, n in collisions.per_actor.items()))
+            if len(recording):
+                _save(recording, out, cfg, metrics)
+            _warn_about_contacts(recording, sensors.collisions)
     return out
+
+
+class EgoSensors:
+    """The camera, radar and collision sensor of the ego, read together once per frame.
+
+    Creating it also waits for the cars to rest on the road, so the camera height can be measured.
+    """
+
+    def __init__(self, sim, cfg, ego_lane, vehicles):
+        """ego_lane: LaneKeeper of the ego; vehicles: the actors that can be its lead."""
+        self.ego = ego_lane.vehicle
+        self._ego_lane = ego_lane
+        self._vehicles = vehicles
+        self._dt = cfg.carla.fixed_delta_seconds
+        self._clean_detector = self._yolo = None
+        self._sync = SensorSync(timeout=cfg.sensor_timeout)
+        self.camera = sim.track(spawn_camera(sim.world, self.ego, cfg.camera))
+        self._sync.add("rgb", self.camera)
+        if cfg.camera_perception.detector == "instance":
+            self._sync.add("instance", sim.track(spawn_camera(
+                sim.world, self.ego, cfg.camera, role_name="svs_front_instance",
+                blueprint="sensor.camera.instance_segmentation")))
+            self._clean_detector = InstanceSegmentationDetector(cfg.camera_perception.instance_min_pixels)
+        else:
+            self._yolo = YoloDetector(cfg.camera_perception)
+        self._sync.add("radar", sim.track(spawn_radar(sim.world, self.ego, cfg.radar)))
+        self.collisions = CollisionLog(sim.track(spawn_collision_sensor(sim.world, self.ego)))
+        settle(sim, self._sync)
+        self._previous_yaw_deg = self.ego.get_transform().rotation.yaw
+
+    def read(self, frame, t):
+        """(FrameData, camera image) of the world frame; the image is None if it did not arrive in time.
+        Call it once per tick: the yaw rate is the change since the previous call."""
+        data = self._sync.get(frame)
+        points = radar_to_array(data["radar"]) if data["radar"] is not None else np.empty((0, 4))
+        frame_data = FrameData(
+            frame, round(t, 6), speed_mps(self.ego), self._detect(data), points,
+            _truth_in_lane(self._ego_lane, self._vehicles), ego_yaw_rate_rps=self._yaw_rate_rps(),
+            collision=self.collisions.since(frame, t))
+        return frame_data, data["rgb"]
+
+    def _detect(self, data):
+        if data.get("instance") is not None:
+            return self._clean_detector.clean_boxes(image_to_bgra(data["instance"]))
+        if self._yolo is not None and data["rgb"] is not None:
+            return self._yolo.detect({"rgb": image_to_bgr(data["rgb"])})
+        return []
+
+    def _yaw_rate_rps(self):
+        yaw_deg = self.ego.get_transform().rotation.yaw
+        turned_deg = (yaw_deg - self._previous_yaw_deg + 180.0) % 360.0 - 180.0
+        self._previous_yaw_deg = yaw_deg
+        return math.radians(turned_deg) / self._dt
+
+
+def _truth_in_lane(ego_lane, vehicles):
+    """LeadTruth of the nearest vehicle ahead along the ego lane, or None."""
+    waypoint = ego_lane.lane_waypoint()
+    if waypoint is None:
+        return nearest_lead_truth(ego_lane.vehicle, vehicles)
+    # start behind the ego so its own projection is on the centre line
+    start = (waypoint.previous(ROUTE_START_BEHIND_M) or [waypoint])[0]
+    route = lane_route(start, TRUTH_HORIZON_M + ROUTE_START_BEHIND_M, lane_id=ego_lane.lane_id)
+    return nearest_lead_truth(ego_lane.vehicle, vehicles, 0.5 * waypoint.lane_width, route_xy=route)
+
+
+def _recording_meta(sim, cfg, plan, sensors, notes):
+    meta = RecordingMeta(
+        source="carla", scenario=plan.name, seed=plan.seed, dt=plan.dt, camera=asdict(cfg.camera),
+        camera_mount_height_m=camera_height_above_road(sim.world, sensors.camera),
+        camera_bumper_offset_m=bumper_offset(sensors.ego, cfg.camera.x),
+        radar_bumper_offset_m=bumper_offset(sensors.ego, cfg.radar.x),
+        detector=cfg.camera_perception.detector, events=list(plan.events), radar=asdict(cfg.radar),
+        notes=f"map={sim.world.get_map().name} {notes} carla={sim.client.get_server_version()}")
+    log.info("Camera %.2f m above road; bumper offsets camera %.2f m, radar %.2f m",
+             meta.camera_mount_height_m, meta.camera_bumper_offset_m, meta.radar_bumper_offset_m)
+    return meta
+
+
+def _save(recording, out, cfg, metrics):
+    recording.save(out)
+    log.info("Recording (%d frames, %.0f s) saved to %s", len(recording), recording.duration_s, out)
+    if not metrics:
+        return
+    row = driving_row(recording, cfg)
+    write_csv([row], out.with_name(out.stem + "_driving.csv"))
+    for key, value in row.items():
+        log.info("  %-22s %s", key, f"{value:.2f}" if isinstance(value, float) else value)
+
+
+def _warn_about_contacts(recording, collisions):
+    safety_brakes = sum(frame_data.safety_brake for frame_data in recording)
+    if safety_brakes:
+        log.warning("Safety brake used on %d frames (ground-truth gap < %.1f m)", safety_brakes, SAFETY_GAP_M)
+    contacts = sum(frame_data.collision for frame_data in recording)
+    if contacts:
+        log.warning("Collision sensor fired on %d frames (%s)", contacts,
+                    ", ".join(f"{name}: {frames}" for name, frames in collisions.per_actor.items()))
 
 
 class HudView:

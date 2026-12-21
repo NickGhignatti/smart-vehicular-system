@@ -38,6 +38,15 @@ def test_run_app_saves_a_usable_recording(cfg, scenario):
     assert fake_carla.FakeClient.world.actors == []
 
 
+def test_q_in_the_window_stops_the_run_and_keeps_the_recording(cfg, monkeypatch):
+    from svs.apps import run_scenario
+    monkeypatch.setattr(run_scenario.cv2, "imshow", lambda *args: None)
+    monkeypatch.setattr(run_scenario.cv2, "waitKey", lambda *args: ord("q"))
+    monkeypatch.setattr(run_scenario.cv2, "destroyAllWindows", lambda: None)
+    path = run_scenario.run(cfg, scenario="slow_jam", seed=3, seconds=8.0, display=True)
+    assert len(Recording.load(path)) == 1
+
+
 def test_session_restores_the_shared_server_when_interrupted(cfg):
     from svs.sim.session import CarlaSession
     with pytest.raises(KeyboardInterrupt):
