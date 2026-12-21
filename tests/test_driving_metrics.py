@@ -24,7 +24,7 @@ def drive(speeds, brake=0.0, gaps=None, rates=None, collisions=(), safety=(), le
     leads = np.broadcast_to(lead, n)
     recording = Recording(RecordingMeta("synthetic", "test", 1, DT, CAMERA, 1.4, 0.6, 0.4))
     for i, speed in enumerate(speeds):
-        truth = LeadTruth(float(gaps[i]), 0.0, float(rates[i]), float(speed), float(leads[i]))
+        truth = LeadTruth(float(gaps[i]), 0.0, float(rates[i]), float(leads[i]))
         recording.append(FrameData(i, i * DT, float(speed), [], np.empty((0, 4)), truth, collision=i in collisions,
                                    throttle=0.0, brake=float(brakes[i]), safety_brake=i in safety))
     return recording

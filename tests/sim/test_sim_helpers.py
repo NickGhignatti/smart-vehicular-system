@@ -54,7 +54,7 @@ def test_radar_to_array_column_order():
 
 def test_truth_time_to_collision():
     def ttc(gap_m, range_rate_mps):
-        return LeadTruth(gap_m, 0.0, range_rate_mps, 0.0, 0.0).ttc_s
+        return LeadTruth(gap_m, 0.0, range_rate_mps, 0.0).ttc_s
 
     assert ttc(20.0, -4.0) == 5.0
     assert ttc(20.0, -0.25) == 80.0          # truth counts slower closing than the warning does

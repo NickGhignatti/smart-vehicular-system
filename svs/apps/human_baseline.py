@@ -67,8 +67,7 @@ def window_recording(follower_rows, leader_rows, location, vehicle):
     for k, (own, lead) in enumerate(zip(follower_rows, leader_rows)):
         gap = lead[1] - own[1] - lead[2]
         rate = lead[3] - own[3]
-        truth = LeadTruth(gap_m=gap, lateral_m=0.0, range_rate_mps=rate, ego_speed_mps=own[3],
-                          lead_speed_mps=lead[3])
+        truth = LeadTruth(gap_m=gap, lateral_m=0.0, range_rate_mps=rate, lead_speed_mps=lead[3])
         frames.append(FrameData(frame=k, timestamp=k * DT_S, ego_speed_mps=own[3], detections=[],
                                 radar_points=np.zeros((0, 4)), truth=truth))
     meta = RecordingMeta(source="ngsim", scenario=location, seed=vehicle, dt=DT_S, camera={},

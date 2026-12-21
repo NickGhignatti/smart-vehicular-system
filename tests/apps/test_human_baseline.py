@@ -68,7 +68,7 @@ def test_command_scores_our_runs_over_one_second_and_leaves_the_default_alone(tm
     recording = Recording(make_meta(dt=0.05))
     for i in range(400):
         speed = 5.0 + np.sin(2 * np.pi * i * 0.05 / 2.0)             # a 2 s wave: the window changes the jerk
-        recording.append(FrameData(i, i * 0.05, speed, [], np.empty((0, 4)), LeadTruth(10.0, 0.0, 0.0, speed, speed)))
+        recording.append(FrameData(i, i * 0.05, speed, [], np.empty((0, 4)), LeadTruth(10.0, 0.0, 0.0, speed)))
     recording.save(tmp_path / "wave.npz")
     write_ngsim(tmp_path / "a.csv", np.zeros(int(WINDOW_S / DT_S)))
 

@@ -16,7 +16,7 @@ from tests.synthetic import make_meta
 def test_recording_roundtrip(tmp_path):
     rec = Recording(make_meta(events=[[1.0, 2.0, "cut_in"]]))
     rec.append(FrameData(1, 0.0, 5.0, [Detection((1, 2, 3, 4), 0.9, "car")],
-                         np.array([[10.0, 0.1, 0.0, -1.0]]), LeadTruth(9.0, 0.1, -1.0, 5.0, 4.0)))
+                         np.array([[10.0, 0.1, 0.0, -1.0]]), LeadTruth(9.0, 0.1, -1.0, 4.0)))
     rec.append(FrameData(2, 0.05, 5.0, [], np.empty((0, 4)), None))
     loaded = Recording.load(rec.save(tmp_path / "r.npz"))
     assert loaded.meta == rec.meta
@@ -28,8 +28,8 @@ def test_recording_roundtrip(tmp_path):
 
 
 def test_truth_ttc_touching_is_zero_alongside_is_infinite():
-    assert LeadTruth(0.0, 0.0, 0.0, 5.0, 5.0).ttc_s == 0.0
-    assert LeadTruth(-0.5, 0.0, -1.0, 6.0, 5.0).ttc_s == math.inf
+    assert LeadTruth(0.0, 0.0, 0.0, 5.0).ttc_s == 0.0
+    assert LeadTruth(-0.5, 0.0, -1.0, 5.0).ttc_s == math.inf
 
 
 def test_recording_keeps_pedals_and_radar_settings(tmp_path):
@@ -39,17 +39,6 @@ def test_recording_keeps_pedals_and_radar_settings(tmp_path):
     assert loaded.meta.radar == {"points_per_second": 6000}
     frame = loaded.frames[0]
     assert (frame.throttle, frame.brake, frame.safety_brake) == (0.3, 0.1, True)
-
-
-def test_recording_without_pedals_still_loads(tmp_path):
-    rec = Recording(make_meta())
-    rec.append(FrameData(1, 0.0, 5.0, [], np.empty((0, 4))))
-    path = rec.save(tmp_path / "r.npz")
-    with np.load(path) as npz:
-        old = {k: v for k, v in npz.items() if k not in ("throttle", "brake", "safety_brake")}
-    np.savez(path, **old)
-    frame = Recording.load(path).frames[0]
-    assert math.isnan(frame.brake) and frame.safety_brake is False
 
 
 def test_recording_does_not_need_the_simulator_layer():

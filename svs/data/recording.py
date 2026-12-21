@@ -8,8 +8,7 @@ What is stored is the *input* of the pipeline, before any noise model:
 - raw radar detections [depth, azimuth, altitude, velocity];
 - ego speed (the "ego-vehicle speed" sensor of the assignment) and yaw rate (to bend the
   sensors' lane corridor along the predicted path in curves);
-- ground truth (evaluation only), and for diagnosis: ego / lead poses, their offset from
-  the lane centre (sidewalk excursions) and the collision sensor.
+- ground truth (evaluation only) and the collision sensor.
 Noise, dropouts and ghosts are applied at replay time, with a seed.
 
 File format: one numpy .npz (no pickle). Variable-length data (boxes, radar points) is
@@ -18,7 +17,7 @@ stored flat with an index array: the items of frame i are rows index[i]:index[i+
 
 import json
 import math
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -28,7 +27,6 @@ from svs.decision.warning import time_to_collision
 from svs.perception.detector import Detection
 
 TRUTH_MIN_CLOSING_MPS = 0.1
-NAN_POSE = (math.nan, math.nan, math.nan)
 
 
 @dataclass(frozen=True)
@@ -36,7 +34,6 @@ class LeadTruth:
     gap_m: float           # bumper-to-bumper distance along the ego heading
     lateral_m: float       # lateral distance from the ego and its lead
     range_rate_mps: float  # d(gap)/dt: negative = closing in, positive = opening
-    ego_speed_mps: float
     lead_speed_mps: float
 
     @property
@@ -73,11 +70,6 @@ class FrameData:
     radar_points: np.ndarray         # (N, 4) [depth, azimuth, altitude, velocity]
     truth: Optional[LeadTruth] = None
     ego_yaw_rate_rps: float = 0.0    # rad/s, positive = turning right (same side as radar / camera y)
-    # Diagnosis only (never used by the pipeline):
-    ego_pose: tuple = NAN_POSE       # (x, y, yaw_deg) in the map frame
-    lead_pose: tuple = NAN_POSE      # pose of the ground-truth lead, NaN when there is none
-    ego_lane_offset_m: float = math.nan    # signed distance from the centre of the lane it is in
-    lead_lane_offset_m: float = math.nan
     collision: bool = False          # the ego collision sensor fired in this frame
     throttle: float = math.nan       # pedals applied to the ego in this frame (NaN: not recorded)
     brake: float = math.nan
@@ -139,13 +131,8 @@ class Recording:
             gt_gap=truth("gap_m"),
             gt_lateral=truth("lateral_m"),
             gt_range_rate=truth("range_rate_mps"),
-            gt_ego_speed=truth("ego_speed_mps"),
             gt_lead_speed=truth("lead_speed_mps"),
             ego_yaw_rate=np.array([f.ego_yaw_rate_rps for f in frames], dtype=np.float64),
-            ego_pose=np.array([f.ego_pose for f in frames], dtype=np.float64).reshape(-1, 3),
-            lead_pose=np.array([f.lead_pose for f in frames], dtype=np.float64).reshape(-1, 3),
-            ego_lane_offset=np.array([f.ego_lane_offset_m for f in frames], dtype=np.float64),
-            lead_lane_offset=np.array([f.lead_lane_offset_m for f in frames], dtype=np.float64),
             collision=np.array([f.collision for f in frames], dtype=bool),
             throttle=np.array([f.throttle for f in frames], dtype=np.float64),
             brake=np.array([f.brake for f in frames], dtype=np.float64),
@@ -158,32 +145,23 @@ class Recording:
         with np.load(path, allow_pickle=False) as npz:
             z = dict(npz)   # NpzFile decompresses the whole array on every z[key]
             stored = json.loads(str(z["meta_json"]))
-            known = {f.name for f in fields(RecordingMeta)}    # older files carry fields since removed
-            meta = RecordingMeta(**{k: v for k, v in stored.items() if k in known})
+            meta = RecordingMeta(**stored)
             frames = []
             di, ri = z["det_index"], z["radar_index"]
             boxes, scores, labels = z["det_boxes"], z["det_scores"], z["det_labels"]
             radar = z["radar_points"]
-            n = len(z["frame"])
             yaw_rate, collision = z["ego_yaw_rate"], z["collision"]
-            ego_pose, lead_pose = z["ego_pose"], z["lead_pose"]
-            ego_off, lead_off = z["ego_lane_offset"], z["lead_lane_offset"]
-            throttle = z.get("throttle", np.full(n, np.nan))      # older files have no pedals
-            brake = z.get("brake", np.full(n, np.nan))
-            safety = z.get("safety_brake", np.zeros(n, dtype=bool))
-            for i in range(n):
+            throttle, brake, safety = z["throttle"], z["brake"], z["safety_brake"]
+            for i in range(len(z["frame"])):
                 dets = [Detection(tuple(float(c) for c in boxes[k]), float(scores[k]), str(labels[k]))
                         for k in range(di[i], di[i + 1])]
                 gap = float(z["gt_gap"][i])
                 truth = None
                 if not math.isnan(gap):
                     rate = float(z["gt_range_rate"][i])
-                    truth = LeadTruth(gap, float(z["gt_lateral"][i]), rate, float(z["gt_ego_speed"][i]),
-                                      float(z["gt_lead_speed"][i]))
+                    truth = LeadTruth(gap, float(z["gt_lateral"][i]), rate, float(z["gt_lead_speed"][i]))
                 frames.append(FrameData(int(z["frame"][i]), float(z["timestamp"][i]), float(z["ego_speed"][i]),
                                         dets, radar[ri[i]:ri[i + 1]].astype(np.float64), truth,
-                                        float(yaw_rate[i]), tuple(float(v) for v in ego_pose[i]),
-                                        tuple(float(v) for v in lead_pose[i]), float(ego_off[i]),
-                                        float(lead_off[i]), bool(collision[i]), float(throttle[i]),
+                                        float(yaw_rate[i]), bool(collision[i]), float(throttle[i]),
                                         float(brake[i]), bool(safety[i])))
         return cls(meta, frames)
