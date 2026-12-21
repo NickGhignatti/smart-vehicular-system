@@ -1,10 +1,11 @@
 """Figures for the report from the benchmark replays and the human baseline.
 
-Run: .venv/bin/python scripts/report_figures.py [--benchmark-dir DIR] [--human-dir DIR]
+Run: .venv/bin/python scripts/report_figures.py [--benchmark-dir DIR] [--human-dir DIR] [--long-dir DIR]
 """
 
 import argparse
 import csv
+import math
 from pathlib import Path
 
 import matplotlib
@@ -12,6 +13,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+
+from svs.config import CameraPerceptionConfig
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "report" / "figures"
@@ -33,6 +36,8 @@ HUMAN_COLUMNS = (("Jerk [m/s³]", "jerk_rms_mps3", "{:.2f}"), ("Brake p95 [m/s²
                  ("TTC min [s]", "min_ttc_s", "{:.2f}"), ("Time TTC < 2.5 s [s]", "time_critical_s", "{:.1f}"),
                  ("Traction [kJ/km]", "traction_kj_per_km", "{:.0f}"), ("Braked [kJ/km]", "braked_kj_per_km", "{:.0f}"))
 SLOW_WINDOW_MAX_M = 70     # windows this short match the speed of our queue
+RMSE_RANGE_HEADERS = ("1.5 – 3 m", "3 – 5 m", "beyond 5 m")    # RANGES without the first
+FIRST_SIGMA_MODEL_M = 0.08     # the camera model error we started with
 
 
 def rows(path):
@@ -106,6 +111,43 @@ def write_human_table(human_dir):
     write_table("human-vs-system.qd", ["Metric", "Humans, all", "Humans, slow", "Our system"], human_rows(human, system),
                 f"Median (quartiles): NGSIM drivers ({len(human)} and {len(slow_windows(human))} windows)"
                 f" and our {len(system)} baseline runs", "tab-human")
+
+
+def rmse_cells(by_range_path, mode):
+    """Gap RMSE [m] of one mode in every range but the first, from the bias and spread of a by_range.csv."""
+    by_range = {(r["mode"], r["range"]): r for r in rows(by_range_path)}
+    return [f"{math.hypot(number(by_range[(mode, r)]['bias_m']), number(by_range[(mode, r)]['std_m'])):.3f}"
+            for r in RANGES[1:]]
+
+
+def write_camera_error_table(sweep_dir):
+    """Fused gap RMSE for each camera model error; sweep_dir holds one evaluate folder per value, named after it."""
+    notes = {FIRST_SIGMA_MODEL_M: " (first version)", CameraPerceptionConfig().sigma_model_m: " (chosen)"}
+    body = [[f"{folder.name} m{notes.get(float(folder.name), '')}", *rmse_cells(folder / "by_range.csv", "fused")]
+            for folder in sorted(sweep_dir.iterdir(), key=lambda folder: float(folder.name))]
+    write_table("camera-error.qd", ["Camera model error", *RMSE_RANGE_HEADERS], body,
+                "Fused gap RMSE [m] for each fixed camera error", "tab-floor")
+
+
+def long_run_rows(runs):
+    """One row per scenario, from driving.csv rows: lowest TTC and total contacts. Scenarios with no run are left out."""
+    body = []
+    for scenario, label in SCENARIO_LABELS.items():
+        group = [r for r in runs if r["scenario"] == scenario]
+        if group:
+            body.append([label, f"{np.nanmin([number(r['min_ttc_s']) for r in group]):.2f}",
+                         str(sum(int(number(r["contacts"])) for r in group))])
+    return body
+
+
+def write_long_run_tables(long_dir):
+    report = long_dir / "baseline" / "report"
+    write_table("long-runs-estimation.qd", ["Sensor", *RMSE_RANGE_HEADERS],
+                [[label, *rmse_cells(report / "by_range.csv", mode)]
+                 for label, mode in (("Radar", "radar"), ("Fusion", "fused"))],
+                "Gap RMSE [m] on the runs of 300 s", "tab-long-estimation")
+    write_table("long-runs-driving.qd", ["Scenario", "Min. TTC [s]", "Contacts"],
+                long_run_rows(rows(report / "driving.csv")), "Safety on the runs of 300 s", "tab-long-driving")
 
 
 def write_tables(benchmark_dir):
@@ -231,8 +273,14 @@ def main(argv=None):
                         help="output of scripts/benchmark.sh (default: %(default)s)")
     parser.add_argument("--human-dir", type=Path, default=ROOT / "outputs" / "human",
                         help="output of 'python -m svs human-baseline' (default: %(default)s)")
+    parser.add_argument("--long-dir", type=Path, default=ROOT / "outputs" / "long",
+                        help="output of the 300 s runs of scripts/benchmark.sh (default: %(default)s)")
     args = parser.parse_args(argv)
-    for folder, producer in ((args.benchmark_dir, "scripts/benchmark.sh"), (args.human_dir, "python -m svs human-baseline")):
+    sweep_dir = args.benchmark_dir / "camera_error"
+    for folder, producer in ((args.benchmark_dir, "scripts/benchmark.sh"), (sweep_dir, "scripts/benchmark.sh"),
+                             (args.human_dir, "python -m svs human-baseline"),
+                             (args.long_dir, "OUT=outputs/long SECONDS_PER_RUN=300 SEEDS=1 NAMES=baseline"
+                                             " bash scripts/benchmark.sh")):
         if not folder.is_dir():
             parser.error(f"no such folder: {folder} (made by {producer})")
     estimation_by_range(args.benchmark_dir)
@@ -241,6 +289,8 @@ def main(argv=None):
     human_vs_system(args.human_dir)
     write_tables(args.benchmark_dir)
     write_human_table(args.human_dir)
+    write_camera_error_table(sweep_dir)
+    write_long_run_tables(args.long_dir)
     print("figures in", OUT, "tables in", TABLES)
 
 

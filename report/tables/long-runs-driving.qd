@@ -1,0 +1,7 @@
+| Scenario | Min. TTC [s] | Contacts |
+|---|---|---|
+| slow jam | ≥ 3.0 | 0 |
+| slow cut-in | ≥ 3.0 | 0 |
+| fast jam | ≥ 3.0 | 0 |
+| fast cut-in | 1.3 | 0 |
+"Safety on the runs of 300 s" {#tab-long-driving}
