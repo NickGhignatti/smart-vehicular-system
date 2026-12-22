@@ -43,6 +43,14 @@ class ControlCommand:
 
 
 PEDAL_LAG_S = 0.35
+STOPPED_MPS = 0.1          # slower than this counts as standing still (0.3 stopped ~2 m short)
+HOLD_BRAKE = 0.6           # brake pedal while standing still
+COAST_HYSTERESIS_M = 1.0   # extra room before the throttle comes back after a release
+NEIGHBOUR_EASE = 0.8       # share of coast_decel used to slow down for a neighbour
+SAME_CAR_M = 4.0           # a measurement this close to a known neighbour is the same car
+ONCOMING_MPS = -1.0        # slower than this: driving towards us
+MIN_ROOM_M = 0.1           # keeps the needed deceleration finite when there is no room left
+MIN_EASE_M = 0.5           # same, for the distance to a neighbour
 
 
 def accel_to_pedals(accel, cfg, speed_mps=0.0):
@@ -62,6 +70,11 @@ def accel_to_pedals(accel, cfg, speed_mps=0.0):
             throttle = 0.0
         return float(np.clip(throttle, 0.0, 1.0)), 0.0
     return 0.0, float(np.clip((-accel - roll) * cfg.brake_per_mps2, 0.0, 1.0))
+
+
+def release_accel(speed_mps, cfg):
+    """Acceleration when releasing the throttle, eased to at most coast_decel: no brake."""
+    return -min(speed_mps / cfg.coast_time_s, cfg.coast_decel_mps2)
 
 
 def coast_distance(speed_mps, cfg):
@@ -84,82 +97,124 @@ def speed_cap(room_m, cfg):
     return float(np.clip(v, cfg.cruise_speed_mps, cfg.max_speed_mps))
 
 
+@dataclass
+class Neighbour:
+    """A car in a lane beside ours, dead-reckoned while the radar does not see it."""
+    ahead_m: float
+    speed_mps: float
+    side: float              # sign of the lateral position
+    unseen_s: float = 0.0
+
+
 class GapController:
     def __init__(self, cfg):
         self.cfg = cfg
         self.accel = 0.0
         self.coasting = False
-        self.neighbours = []    # [x ahead m, speed m/s, side, seconds since seen]
-
-    def _watch_neighbours(self, dt, measurements, ego_speed_mps):
-        cfg = self.cfg
-        for n in self.neighbours:              # dead reckoning: they keep their speed
-            n[0] += (n[1] - ego_speed_mps) * dt
-            n[3] += dt
-        for m in measurements:
-            side, speed = math.copysign(1.0, m.lateral_m), ego_speed_mps + m.range_rate_mps
-            if speed < -1.0:                   # oncoming traffic: not a lane we share
-                continue
-            same = [n for n in self.neighbours if n[2] == side and abs(n[0] - m.range_m) < 4.0]
-            if same:
-                same[0][:] = [m.range_m, speed, side, 0.0]
-            else:
-                self.neighbours.append([m.range_m, speed, side, 0.0])
-        self.neighbours = [n for n in self.neighbours
-                           if n[0] > -cfg.neighbour_behind_m and n[3] < cfg.neighbour_memory_s]
+        self.neighbours = []
 
     def step(self, dt, estimate, ego_speed_mps, neighbours=(), cut_in=False):
         """neighbours: RadarMeasurements of cars in the neighbouring lanes (adjacent_lane_objects);
         cut_in: a car beside us is coming into our lane (CutInWatch)."""
+        self.watch_neighbours(dt, neighbours, ego_speed_mps)
+        lead = estimate if estimate is not None and estimate.confirmed else None
+        if lead is not None and self.must_wait(lead, ego_speed_mps):
+            self.coasting = False
+            return self._hold()
+
+        accel, reason = self._choose_action(lead, ego_speed_mps, cut_in)
+        self.accel = self._limit(accel, reason, dt)
+        if ego_speed_mps < STOPPED_MPS and self.accel <= 0.0:      # rolled to the stop
+            return self._hold()
+        throttle, brake = accel_to_pedals(self.accel, self.cfg, ego_speed_mps)
+        return ControlCommand(self.accel, throttle, brake, reason)
+
+    def _choose_action(self, lead, ego_speed_mps, cut_in):
+        """(acceleration, reason) of the first rule that applies, before the comfort limits."""
+        brake_accel = None
+        if lead is not None:
+            self.coasting = self.keep_coasting(lead, ego_speed_mps)
+            if self.is_emergency(lead):
+                return -self.cfg.emergency_decel_mps2, "emergency"
+            brake_accel = self.brake_accel(lead, ego_speed_mps)
+
+        if brake_accel is not None:
+            accel, reason = brake_accel, "brake"
+        elif lead is not None and self.coasting:
+            accel, reason = release_accel(ego_speed_mps, self.cfg), "coast"
+        else:
+            accel, reason = self.cruise_accel(lead, ego_speed_mps), "cruise"
+        if cut_in:      # never gentler than what the lead already asks for
+            return min(accel, -self.cfg.coast_decel_mps2), "yield"
+        return accel, reason
+
+    def must_wait(self, lead, ego_speed_mps):
+        """Stopped, and the lead has not moved off enough yet."""
+        return ego_speed_mps < STOPPED_MPS and self._room(lead) < self.cfg.start_gap_m
+
+    def is_emergency(self, lead):
+        return time_to_collision(lead.gap_m, -(lead.gap_rate_mps or 0.0)) < self.cfg.emergency_ttc_s
+
+    def brake_accel(self, lead, ego_speed_mps):
+        """Acceleration that ends the closing at room 0, or None when releasing the throttle is enough."""
+        closing_mps = max(0.0, -(lead.gap_rate_mps or 0.0))
+        needed = closing_mps ** 2 / (2.0 * max(self._room(lead), MIN_ROOM_M))
+        enough = max(self.cfg.brake_from_mps2, -release_accel(ego_speed_mps, self.cfg))
+        return -needed if needed > enough else None
+
+    def keep_coasting(self, lead, ego_speed_mps):
+        """Whether rolling to a stop takes all the room, as if the lead stopped now."""
+        rolls = coast_distance(ego_speed_mps, self.cfg) + ego_speed_mps * PEDAL_LAG_S
+        # Once released, keep rolling unless the lead has clearly pulled away (no throttle pulses).
+        return rolls >= self._room(lead) - (COAST_HYSTERESIS_M if self.coasting else 0.0)
+
+    def cruise_accel(self, lead, ego_speed_mps):
+        """Drive towards the speed cap, easing off for the neighbours; never needs the brake."""
         cfg = self.cfg
-        self._watch_neighbours(dt, neighbours, ego_speed_mps)
-        cap = cfg.cruise_speed_mps
-        lower, reason, emergency = -cfg.comfort_decel_mps2, "cruise", False
-        ease = -min(ego_speed_mps / cfg.coast_time_s, cfg.coast_decel_mps2)    # slowing down without the brake
-        if estimate is not None and estimate.confirmed:
-            cap = speed_cap(estimate.gap_m - cfg.standstill_gap_m, cfg)
-        ease_off = 0.0                                           # decel planned for the neighbours
-        for x, speed, *_ in self.neighbours:
-            slow = max(cfg.cruise_speed_mps, speed + cfg.neighbour_margin_mps)
-            ahead = max(0.0, x - cfg.neighbour_ahead_m)          # room to ease down to it
-            cap = min(cap, math.sqrt(slow ** 2 + 1.6 * cfg.coast_decel_mps2 * ahead))
+        cap = cfg.cruise_speed_mps if lead is None else speed_cap(self._room(lead), cfg)
+        ease_off = 0.0
+        for neighbour in self.neighbours:
+            slow = max(cfg.cruise_speed_mps, neighbour.speed_mps + cfg.neighbour_margin_mps)
+            ahead = max(0.0, neighbour.ahead_m - cfg.neighbour_ahead_m)      # room to ease down to it
+            cap = min(cap, math.sqrt(slow ** 2 + 2.0 * NEIGHBOUR_EASE * cfg.coast_decel_mps2 * ahead))
             if ego_speed_mps > slow:
-                ease_off = max(ease_off, (ego_speed_mps ** 2 - slow ** 2) / (2.0 * max(ahead, 0.5)))
-        target = max(cfg.k_speed * (cap - ego_speed_mps), ease)
+                ease_off = max(ease_off, (ego_speed_mps ** 2 - slow ** 2) / (2.0 * max(ahead, MIN_EASE_M)))
+        accel = cfg.k_speed * (cap - ego_speed_mps)
         if ease_off > 0.0:
-            target = max(min(target, -ease_off), ease)
+            accel = min(accel, -ease_off)
+        return max(accel, release_accel(ego_speed_mps, cfg))
 
-        if estimate is not None and estimate.confirmed:
-            rate = estimate.gap_rate_mps or 0.0
-            room = estimate.gap_m - cfg.standstill_gap_m
-            if ego_speed_mps < 0.1 and room < cfg.start_gap_m:
-                self.accel, self.coasting = 0.0, False
-                return ControlCommand(0.0, 0.0, 0.6, "hold")
-            needed = max(0.0, -rate) ** 2 / (2.0 * max(room, 0.1))      # decel that ends the closing at room 0
-            # Coast as if the lead stopped now (own speed): released early enough, rolling does the stop.
-            rolls = coast_distance(ego_speed_mps, cfg) + ego_speed_mps * PEDAL_LAG_S
-            # Once released, keep rolling unless the lead has clearly pulled away (no throttle pulses).
-            self.coasting = rolls >= room - (1.0 if self.coasting else 0.0)
-            if needed > max(cfg.brake_from_mps2, -ease):
-                target, reason = -needed, "brake"
-            elif self.coasting:
-                target, reason = ease, "coast"     # released (eased at speed): the car rolls, no brake
-            if time_to_collision(estimate.gap_m, -rate) < cfg.emergency_ttc_s:
-                target = lower = -cfg.emergency_decel_mps2
-                reason, emergency = "emergency", True
-        if cut_in and not emergency:
-            target, reason = min(target, -cfg.coast_decel_mps2), "yield"
+    def watch_neighbours(self, dt, measurements, ego_speed_mps):
+        cfg = self.cfg
+        for neighbour in self.neighbours:              # dead reckoning: they keep their speed
+            neighbour.ahead_m += (neighbour.speed_mps - ego_speed_mps) * dt
+            neighbour.unseen_s += dt
+        for m in measurements:
+            seen = Neighbour(m.range_m, ego_speed_mps + m.range_rate_mps, math.copysign(1.0, m.lateral_m))
+            if seen.speed_mps < ONCOMING_MPS:          # oncoming traffic: not a lane we share
+                continue
+            for i, known in enumerate(self.neighbours):
+                if known.side == seen.side and abs(known.ahead_m - seen.ahead_m) < SAME_CAR_M:
+                    self.neighbours[i] = seen
+                    break
+            else:
+                self.neighbours.append(seen)
+        self.neighbours = [n for n in self.neighbours
+                           if n.ahead_m > -cfg.neighbour_behind_m and n.unseen_s < cfg.neighbour_memory_s]
 
-        target = float(np.clip(target, lower, cfg.max_accel_mps2))
-        if not emergency:
-            step = cfg.max_jerk_mps3 * dt
-            target = float(np.clip(target, self.accel - step, self.accel + step))
-        self.accel = target
+    def _room(self, lead):
+        return lead.gap_m - self.cfg.standstill_gap_m
 
-        if ego_speed_mps < 0.1 and target <= 0.0:      # roll to the stop, then hold (0.3 stopped ~2 m short)
-            # Standing still behind the lead: hold the brake, as a driver would.
-            self.accel = 0.0
-            return ControlCommand(0.0, 0.0, 0.6, "hold")
+    def _limit(self, accel, reason, dt):
+        """Comfort limits on acceleration and jerk; only an emergency skips them."""
+        if reason == "emergency":
+            return accel
+        cfg = self.cfg
+        accel = np.clip(accel, -cfg.comfort_decel_mps2, cfg.max_accel_mps2)
+        jerk_step = cfg.max_jerk_mps3 * dt
+        return float(np.clip(accel, self.accel - jerk_step, self.accel + jerk_step))
 
-        throttle, brake = accel_to_pedals(target, cfg, ego_speed_mps)
-        return ControlCommand(target, throttle, brake, reason)
+    def _hold(self):
+        """Standing still: hold the brake, as a driver would."""
+        self.accel = 0.0
+        return ControlCommand(0.0, 0.0, HOLD_BRAKE, "hold")

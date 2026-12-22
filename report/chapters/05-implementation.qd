@@ -237,10 +237,11 @@ Two last rules make the ride smooth. The acceleration is limited, and it cannot 
 (the rate of change of the acceleration). Only the emergency braking skips this limit.
 
 ```python "Limits on acceleration and jerk." {#lst-jerk}
-target = float(np.clip(target, lower, cfg.max_accel_mps2))
-if not emergency:
-    step = cfg.max_jerk_mps3 * dt
-    target = float(np.clip(target, self.accel - step, self.accel + step))
+if reason == "emergency":
+    return accel
+accel = np.clip(accel, -cfg.comfort_decel_mps2, cfg.max_accel_mps2)
+jerk_step = cfg.max_jerk_mps3 * dt
+return float(np.clip(accel, self.accel - jerk_step, self.accel + jerk_step))
 ```
 
 ## Cars coming from the side
