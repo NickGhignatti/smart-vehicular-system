@@ -1,10 +1,12 @@
 import dataclasses
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from svs.config import ControlConfig
-from svs.control.acc import PEDAL_LAG_S, GapController, accel_to_pedals, coast_distance, speed_cap
+from svs.control.acc import (PEDAL_LAG_S, GapController, Neighbour, accel_to_pedals, coast_distance,
+                             speed_cap)
 from svs.fusion.tracker import TrackEstimate
 
 DT = 0.05
@@ -102,7 +104,6 @@ def test_stop_and_go_queue_one_smooth_start_per_creep():
 
 
 def test_slows_down_beside_a_stopped_neighbour_lane_then_drives_on():
-    from types import SimpleNamespace
     ctrl = GapController(CFG)
     gap, v, a, x_n = 30.0, 8.0, 0.0, 60.0          # lead far and fast, a car stopped 60 m ahead on our right
     log = []
@@ -153,6 +154,65 @@ def test_unconfirmed_track_is_ignored():
     ctrl = GapController(dataclasses.replace(CFG, max_jerk_mps3=100.0))
     cmd = ctrl.step(DT, TrackEstimate("tentative", gap_m=3.0, gap_rate_mps=-5.0), 5.0)
     assert cmd.reason == "cruise"
+
+
+def lead(room_m, gap_rate_mps=0.0):
+    return TrackEstimate("confirmed", gap_m=CFG.standstill_gap_m + room_m, gap_rate_mps=gap_rate_mps)
+
+
+def radar_car(range_m, range_rate_mps=0.0, lateral_m=3.5):
+    return SimpleNamespace(range_m=range_m, range_rate_mps=range_rate_mps, lateral_m=lateral_m)
+
+
+def test_rule_wait_for_room_only_when_stopped_close_to_the_lead():
+    ctrl = GapController(CFG)
+    assert ctrl.must_wait(lead(2.4), 0.0)
+    assert not ctrl.must_wait(lead(2.6), 0.0)      # start_gap is 2.5 m
+    assert not ctrl.must_wait(lead(2.4), 1.0)
+
+
+def test_rule_emergency_below_the_ttc_limit():
+    ctrl = GapController(CFG)
+    assert ctrl.is_emergency(lead(3.0, gap_rate_mps=-5.0))          # 5 m at 5 m/s: 1.0 s
+    assert not ctrl.is_emergency(lead(4.5, gap_rate_mps=-5.0))      # 1.3 s
+
+
+def test_rule_brake_only_when_rolling_is_not_enough():
+    ctrl = GapController(CFG)
+    assert ctrl.brake_accel(lead(4.0, gap_rate_mps=-4.0), 4.0) == pytest.approx(-2.0)     # 4^2 / (2 * 4)
+    assert ctrl.brake_accel(lead(16.0, gap_rate_mps=-4.0), 4.0) is None
+    assert ctrl.brake_accel(lead(4.0, gap_rate_mps=2.0), 4.0) is None                     # lead pulls away
+
+
+def test_rule_coast_keeps_rolling_until_the_lead_is_clearly_away():
+    ctrl = GapController(CFG)
+    # At 1 m/s the car needs 2.4 m to roll out + 0.35 m of pedal lag = 2.75 m.
+    assert ctrl.keep_coasting(lead(2.7), 1.0) and not ctrl.keep_coasting(lead(3.0), 1.0)
+    ctrl.coasting = True                           # already released: 1 m more before driving on
+    assert ctrl.keep_coasting(lead(3.0), 1.0) and not ctrl.keep_coasting(lead(3.8), 1.0)
+
+
+def test_rule_cruise_eases_off_for_a_slow_neighbour():
+    ctrl = GapController(CFG)
+    assert ctrl.cruise_accel(lead(200.0), 10.0) > 0.0
+    ctrl.neighbours = [Neighbour(ahead_m=50.0, speed_mps=0.0, side=1.0)]
+    # 40 m to go from 10 m/s down to 15 km/h (4.17 m/s): (10^2 - 4.17^2) / (2 * 40)
+    assert ctrl.cruise_accel(lead(200.0), 10.0) == pytest.approx(-1.033, abs=1e-3)
+
+
+def test_neighbours_are_matched_moved_and_forgotten():
+    ctrl = GapController(CFG)
+    ctrl.watch_neighbours(DT, [radar_car(20.0), radar_car(20.0, lateral_m=-3.5),
+                               radar_car(40.0, range_rate_mps=-15.0)], 10.0)     # the last one is oncoming
+    assert [(n.ahead_m, n.speed_mps, n.side) for n in ctrl.neighbours] == [(20.0, 10.0, 1.0), (20.0, 10.0, -1.0)]
+    ctrl.watch_neighbours(DT, [radar_car(22.0, range_rate_mps=-10.0)], 10.0)     # same car, new measurement
+    assert [(n.ahead_m, n.speed_mps) for n in ctrl.neighbours] == [(22.0, 0.0), (20.0, 10.0)]
+    ctrl.watch_neighbours(1.0, [], 10.0)                                        # unseen: keeps its speed
+    assert [n.ahead_m for n in ctrl.neighbours] == [12.0, 20.0]
+    ctrl.watch_neighbours(2.0, [], 10.0)                                        # 8 m behind us: passed
+    assert [n.side for n in ctrl.neighbours] == [-1.0]
+    ctrl.watch_neighbours(CFG.neighbour_memory_s, [], 10.0)                     # unseen for too long
+    assert ctrl.neighbours == []
 
 
 def test_pedal_mapping():
