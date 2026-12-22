@@ -42,7 +42,7 @@ flowchart LR
 | Warning | `svs/decision/warning.py` | implementation, warning |
 | Gap controller | `svs/control/acc.py` | implementation, gap controller |
 | Car cutting in | `svs/perception/cut_in.py` | implementation, cars coming from the side |
-| Scenarios and traffic | `svs/scenarios.py`, `svs/sim/traffic.py`, `svs/sim/cut_in_scenario.py` | implementation, scenarios |
+| Scenarios and traffic | `svs/scenarios.py`, `svs/sim/traffic.py`, `svs/sim/traffic_queue.py`, `svs/sim/cut_in_scenario.py` | implementation, scenarios |
 | Recordings | `svs/data/recording.py` | design, live runs and replays; implementation, recording and testing |
 | Metrics | `svs/evaluation.py`, `svs/driving_metrics.py` | results, experimental setup |
 | Calibration, tuning | `svs/apps/calibrate.py`, `svs/apps/tune.py` | none |
