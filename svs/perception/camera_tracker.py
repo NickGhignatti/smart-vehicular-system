@@ -57,25 +57,23 @@ def estimate_distance(det, camera, cfg):
 
 
 class FrontCameraTracker:
-    def __init__(self, camera, detector, cfg, bumper_offset_m):
+    def __init__(self, camera, cfg, bumper_offset_m):
         """
-        camera: PinholeCamera; detector: see svs.perception.detector; cfg: CameraPerceptionConfig;
+        camera: PinholeCamera; cfg: CameraPerceptionConfig;
         bumper_offset_m: how far the ego front bumper is ahead of the camera.
         """
         self.camera = camera
-        self.detector = detector
         self.cfg = cfg
         self.bumper_offset_m = bumper_offset_m
         self.selector = LeadSelector(camera, cfg)
 
-        self.detections = []
         self.lead = None
         self.measurement = None
 
-    def update(self, frame, timestamp, images, curvature=0.0):
-        """curvature: of the ego's predicted path (1/m, positive right), bends the lane corridor."""
-        self.detections = self.detector.detect(images)
-        self.lead = self.selector.update(self.detections, curvature)
+    def update(self, frame, timestamp, detections, curvature=0.0):
+        """detections: boxes of this frame, noise included;
+        curvature: of the ego's predicted path (1/m, positive right), bends the lane corridor."""
+        self.lead = self.selector.update(detections, curvature)
         self.measurement = None
         if self.lead is None:
             return None

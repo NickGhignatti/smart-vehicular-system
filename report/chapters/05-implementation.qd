@@ -8,10 +8,12 @@ The snippets are taken from the code, sometimes shortened; the file name above e
 The whole chain is one method, `Pipeline.step`, in [`svs/pipeline.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/pipeline.py):
 
 ```python "One frame of the chain (shortened)." {#lst-step}
+detections = perturb_detections(
+    frame.detections, self.camera_model.width, self.camera_model.height,
+    self._noise_px, self._miss_rate, self._rng_camera)
 camera = self.camera_tracker.update(
-    frame.frame, frame.timestamp,
-    {"detections": frame.detections}, curvature)
-cut_in = self.cut_in.update(dt, self.camera_tracker.detections,
+    frame.frame, frame.timestamp, detections, curvature)
+cut_in = self.cut_in.update(dt, detections,
                             self.camera_tracker.lead,
                             frame.ego_speed_mps, frame.ego_yaw_rate_rps)
 points = self.radar_degrader.apply(frame.radar_points,

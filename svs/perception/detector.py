@@ -2,9 +2,10 @@
 
 - InstanceSegmentationDetector: built on CARLA's `sensor.camera.instance_segmentation`.
   It sees exactly which pixels belong to which vehicle (so occlusion is handled for free).
-- ReplayDetector: adds pixel noise and random misses to those boxes, so they behave like a
-  real detector's.
 - YoloDetector: a pretrained YOLO on the RGB image (optional, needs `ultralytics`).
+
+Both have `detect(image)`. The pipeline then calls `perturb_detections` on the instance boxes, so
+they behave like a real detector's.
 """
 
 from dataclasses import dataclass
@@ -82,7 +83,7 @@ class InstanceSegmentationDetector:
     def __init__(self, min_pixels=40):
         self.min_pixels = min_pixels
 
-    def clean_boxes(self, instance_bgra):
+    def detect(self, instance_bgra):
         """Exact box of every visible vehicle (only its visible pixels, so occlusion is handled)."""
         tags, ids = decode_instance_image(instance_bgra)
         vehicle = np.isin(tags, list(VEHICLE_TAGS))
@@ -95,24 +96,6 @@ class InstanceSegmentationDetector:
             label = VEHICLE_TAGS[int(np.bincount(tags[rows, cols]).argmax())]
             detections.append(Detection(box, 1.0, label))
         return detections
-
-
-class ReplayDetector:
-    """Detector for recorded runs: the boxes come with the frame (images["detections"]).
-
-    Recordings store clean boxes; the same noise/miss model as the live detector is applied
-    here, so the detector noise can be changed without re-running the simulator.
-    """
-    def __init__(self, width, height, noise_px=0.0, miss_rate=0.0, rng=None):
-        self.width = width
-        self.height = height
-        self.noise_px = noise_px
-        self.miss_rate = miss_rate
-        self.rng = rng if rng is not None else np.random.default_rng()
-
-    def detect(self, images):
-        return perturb_detections(images["detections"], self.width, self.height,
-                                  self.noise_px, self.miss_rate, self.rng)
 
 
 class YoloDetector:
@@ -128,8 +111,8 @@ class YoloDetector:
         self.model = YOLO(cfg.yolo_model)
         self.confidence = cfg.yolo_confidence
 
-    def detect(self, images):
-        result = self.model(images["rgb"], conf=self.confidence, classes=list(self.CLASSES), verbose=False)[0]
+    def detect(self, image_bgr):
+        result = self.model(image_bgr, conf=self.confidence, classes=list(self.CLASSES), verbose=False)[0]
         boxes = result.boxes
         return [
             Detection(tuple(float(x) for x in xyxy), float(score), self.CLASSES[int(cls)])

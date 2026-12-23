@@ -142,9 +142,9 @@ class EgoSensors:
 
     def _detect(self, data):
         if data.get("instance") is not None:
-            return self._clean_detector.clean_boxes(image_to_bgra(data["instance"]))
+            return self._clean_detector.detect(image_to_bgra(data["instance"]))
         if self._yolo is not None and data["rgb"] is not None:
-            return self._yolo.detect({"rgb": image_to_bgr(data["rgb"])})
+            return self._yolo.detect(image_to_bgr(data["rgb"]))
         return []
 
     def _yaw_rate_rps(self):
