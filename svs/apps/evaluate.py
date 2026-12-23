@@ -9,12 +9,11 @@ Outputs in --out:
 - <recording>.png   timeline of every recording (gap, closing speed, TTC, warnings)
 """
 
-import csv
 import logging
-import math
 
 import numpy as np
 
+from svs.apps.common import format_cell, write_csv
 from svs.data.recording import Recording
 from svs.driving_metrics import driving_row
 from svs.evaluation import evaluate_recording, range_metrics, summarize
@@ -32,25 +31,11 @@ SUMMARY_COLUMNS = [
 ]
 
 
-def _fmt(value):
-    if isinstance(value, float):
-        return "n/a" if math.isnan(value) else f"{value:.3f}"
-    return str(value)
-
-
-def write_csv(rows, path):
-    with open(path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({k: _fmt(v) for k, v in row.items()})
-
-
 def markdown_table(summary):
     lines = ["| " + " | ".join(label for _, label in SUMMARY_COLUMNS) + " |",
              "|" + "---|" * len(SUMMARY_COLUMNS)]
     for row in summary:
-        lines.append("| " + " | ".join(_fmt(row[key]) for key, _ in SUMMARY_COLUMNS) + " |")
+        lines.append("| " + " | ".join(format_cell(row[key]) for key, _ in SUMMARY_COLUMNS) + " |")
     return "\n".join(lines)
 
 

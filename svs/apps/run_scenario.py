@@ -26,8 +26,7 @@ import carla
 import cv2
 import numpy as np
 
-from svs.apps.common import bumper_offset, camera_height_above_road, open_video_writer, settle
-from svs.apps.evaluate import write_csv
+from svs.apps.common import bumper_offset, camera_height_above_road, open_video_writer, settle, write_csv
 from svs.data.recording import FrameData, Recording, RecordingMeta
 from svs.driving_metrics import driving_row
 from svs.hud import draw_warning_hud
@@ -38,7 +37,7 @@ from svs.sim.ground_truth import nearest_lead_truth, speed_mps
 from svs.sim.sensors import SensorSync, image_to_bgr, image_to_bgra, radar_to_array, spawn_camera, spawn_radar
 from svs.sim.session import CarlaSession
 from svs.sim.spawn import actor_name, follow_spectator
-from svs.sim.traffic import LaneKeeper, lane_route
+from svs.sim.traffic import LaneKeeper, angle_diff_deg, lane_route
 from svs.sim.traffic_queue import TrafficQueue
 
 log = logging.getLogger(__name__)
@@ -149,7 +148,7 @@ class EgoSensors:
 
     def _yaw_rate_rps(self):
         yaw_deg = self.ego.get_transform().rotation.yaw
-        turned_deg = (yaw_deg - self._previous_yaw_deg + 180.0) % 360.0 - 180.0
+        turned_deg = angle_diff_deg(yaw_deg, self._previous_yaw_deg)
         self._previous_yaw_deg = yaw_deg
         return math.radians(turned_deg) / self._dt
 

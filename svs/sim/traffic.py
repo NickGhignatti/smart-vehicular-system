@@ -16,6 +16,10 @@ import carla
 log = logging.getLogger(__name__)
 
 
+def angle_diff_deg(a, b):
+    return (a - b + 180.0) % 360.0 - 180.0
+
+
 def driving_waypoint(carla_map, location):
     return carla_map.get_waypoint(location, project_to_road=True, lane_type=carla.LaneType.Driving)
 
@@ -58,7 +62,7 @@ def next_in_lane(waypoint, distance_m, lane_id):
     def turn(w):
         # Branches share their first metres (same lane id and heading on Town06): compare where they end.
         end = (w.next_until_lane_end(5.0) or [w])[-1]
-        return abs((end.transform.rotation.yaw - yaw + 180.0) % 360.0 - 180.0)
+        return abs(angle_diff_deg(end.transform.rotation.yaw, yaw))
 
     return min(ahead, key=lambda w: (abs(w.lane_id - lane_id), turn(w)))
 
@@ -174,7 +178,7 @@ class LaneKeeper:
                 break
             yaws.append(wp.transform.rotation.yaw)
             travelled += step_m
-        curvature = max((abs((b - a + 180.0) % 360.0 - 180.0) for a, b in zip(yaws, yaws[1:])), default=0.0)
+        curvature = max((abs(angle_diff_deg(b, a)) for a, b in zip(yaws, yaws[1:])), default=0.0)
         curvature = math.radians(curvature) / step_m
         if curvature < 1e-4:
             return max_speed_mps

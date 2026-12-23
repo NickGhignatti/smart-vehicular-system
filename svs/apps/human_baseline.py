@@ -9,7 +9,7 @@ import csv
 
 import numpy as np
 
-from svs.apps.evaluate import write_csv
+from svs.apps.common import write_csv
 from svs.data.recording import FrameData, LeadTruth, Recording, RecordingMeta
 from svs.driving_metrics import driving_metrics
 
