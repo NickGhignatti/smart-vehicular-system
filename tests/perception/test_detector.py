@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from svs.config import CameraPerceptionConfig
-from svs.perception.detector import (Detection, InstanceSegmentationDetector, ReplayDetector, YoloDetector,
-                                     decode_instance_image, iou, perturb_detections)
+from svs.perception.detector import (Detection, InstanceSegmentationDetector, YoloDetector, decode_instance_image,
+                                     iou, perturb_detections)
 
 
 def instance_image(height=60, width=80):
@@ -40,7 +40,7 @@ def test_instance_detector_boxes_only_vehicles():
     paint(img, 0, 0, 8, 8, tag=12, instance_id=303)       # pedestrian: ignored
     paint(img, 75, 55, 78, 58, tag=14, instance_id=304)   # 9 px car: below min_pixels
     det = InstanceSegmentationDetector(min_pixels=40)
-    boxes = sorted((d.box, d.label) for d in det.clean_boxes(img))
+    boxes = sorted((d.box, d.label) for d in det.detect(img))
     assert boxes == [((10.0, 20.0, 30.0, 40.0), "car"), ((50.0, 10.0, 70.0, 50.0), "truck")]
 
 
@@ -49,7 +49,7 @@ def test_instance_detector_occluded_vehicle_keeps_only_visible_part():
     paint(img, 10, 10, 50, 40, tag=14, instance_id=401)   # lead
     paint(img, 30, 15, 60, 45, tag=14, instance_id=402)   # car in front of it, covering its right side
     det = InstanceSegmentationDetector(min_pixels=10)
-    boxes = {d.box for d in det.clean_boxes(img)}
+    boxes = {d.box for d in det.detect(img)}
     assert (10.0, 10.0, 50.0, 40.0) in boxes  # left column still visible, so full extent
     assert (30.0, 15.0, 60.0, 45.0) in boxes
 
@@ -79,8 +79,8 @@ def test_perturb_keeps_truncated_edges_on_the_border():
         assert out.box[1] != 100.0
 
 
-def test_replay_detector_is_deterministic_per_seed():
+def test_noise_is_deterministic_per_seed():
     dets = [Detection((100.0, 100.0, 200.0, 200.0), 1.0, "car")]
-    a = ReplayDetector(640, 360, 1.5, 0.1, np.random.default_rng(5))
-    b = ReplayDetector(640, 360, 1.5, 0.1, np.random.default_rng(5))
-    assert [a.detect({"detections": dets}) for _ in range(20)] == [b.detect({"detections": dets}) for _ in range(20)]
+    a, b = np.random.default_rng(5), np.random.default_rng(5)
+    assert ([perturb_detections(dets, 640, 360, 1.5, 0.1, a) for _ in range(20)]
+            == [perturb_detections(dets, 640, 360, 1.5, 0.1, b) for _ in range(20)])

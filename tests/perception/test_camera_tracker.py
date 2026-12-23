@@ -12,16 +12,6 @@ from tests.synthetic import CAMERA, car_detection
 CFG = CameraPerceptionConfig(bottom_to_rear_m=0.0, width_to_rear_m=0.0, sigma_model_m=0.0)
 
 
-class FakeDetector:
-    required_images = ("rgb",)
-
-    def __init__(self, detections):
-        self.detections = detections
-
-    def detect(self, images):
-        return self.detections
-
-
 @pytest.mark.parametrize("distance", [5.0, 15.0, 30.0])
 def test_clean_box_uses_both_methods_and_is_accurate(distance):
     d, sigma, method = estimate_distance(car_detection(CAMERA, distance), CAMERA, CFG)
@@ -91,8 +81,8 @@ def test_reported_sigma_matches_actual_spread(distance):
 
 def test_tracker_outputs_bumper_gap_and_side():
     lead = car_detection(CAMERA, 20.0, lateral_m=0.5)
-    tracker = FrontCameraTracker(CAMERA, FakeDetector([lead]), CFG, bumper_offset_m=0.6)
-    m = tracker.update(frame=7, timestamp=1.25, images={})
+    tracker = FrontCameraTracker(CAMERA, CFG, bumper_offset_m=0.6)
+    m = tracker.update(frame=7, timestamp=1.25, detections=[lead])
     assert (m.frame, m.timestamp, m.box) == (7, 1.25, lead.box)
     assert m.gap_m == pytest.approx(20.0 - 0.6, rel=0.02)
     assert m.lateral_m > 0     # to the right
@@ -100,6 +90,6 @@ def test_tracker_outputs_bumper_gap_and_side():
 
 
 def test_tracker_without_lead_returns_none():
-    tracker = FrontCameraTracker(CAMERA, FakeDetector([]), CFG, bumper_offset_m=0.6)
-    assert tracker.update(0, 0.0, {}) is None
+    tracker = FrontCameraTracker(CAMERA, CFG, bumper_offset_m=0.6)
+    assert tracker.update(0, 0.0, []) is None
     assert tracker.measurement is None and tracker.lead is None

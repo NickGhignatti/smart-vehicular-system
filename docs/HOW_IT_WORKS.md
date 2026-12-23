@@ -56,7 +56,7 @@ flowchart LR
 - **Fused tracks need the camera once.** A radar-only ghost cannot raise a warning.
   Exception: a close, fast, vehicle-like radar target (see `FusionConfig.urgent_*`).
 - **Sensor noise is ours.** CARLA's radar has none and its segmentation camera is perfect,
-  so `radar_noise.py` and the detector add it, the same for every mode.
+  so `radar_noise.py` and `perturb_detections` add it, the same for every mode.
 - **Every measurement carries its error.** The filter weights by it.
 
 ## Tuning
