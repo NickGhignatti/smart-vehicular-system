@@ -8,7 +8,7 @@ Kalman filter (svs.fusion) does the smoothing using that uncertainty.
 import math
 from dataclasses import dataclass
 
-from svs.perception.lead_selector import LeadSelector
+from svs.perception.lead_selector import LeadSelector, box_ground_distance
 
 
 @dataclass(frozen=True)
@@ -33,12 +33,11 @@ def estimate_distance(det, camera, cfg):
     """
     estimates = []
 
-    if det.box[3] < camera.height - cfg.border_px:
-        d = camera.ground_distance(det.bottom_v)
-        if d is not None:
-            sigma = camera.ground_distance_sigma(det.bottom_v, cfg.sigma_px)
-            # The bottom of the box is the rear tires; the rear bumper is closer by the overhang.
-            estimates.append(("ground", d - cfg.bottom_to_rear_m, sigma))
+    d = box_ground_distance(det, camera, cfg.border_px)
+    if d is not None:
+        sigma = camera.ground_distance_sigma(det.bottom_v, cfg.sigma_px)
+        # The bottom of the box is the rear tires; the rear bumper is closer by the overhang.
+        estimates.append(("ground", d - cfg.bottom_to_rear_m, sigma))
 
     if det.box[0] > cfg.border_px and det.box[2] < camera.width - cfg.border_px:
         d = camera.width_distance(det.width, cfg.car_width_m)

@@ -23,11 +23,11 @@ import math
 
 import numpy as np
 
-from svs.apps.evaluate import write_csv
+from svs.apps.common import write_csv
 from svs.config import with_overrides
 from svs.data.recording import Recording
 from svs.decision.warning import ForwardCollisionWarning
-from svs.evaluation import estimate_metrics, series, warning_metrics
+from svs.evaluation import estimate_metrics, series, summarize, warning_metrics
 from svs.pipeline import replay
 
 log = logging.getLogger(__name__)
@@ -59,27 +59,17 @@ def _score(m):
             + w["latency_s"] * max(0.0, latency) + w["gap_rmse_m"] * m["gap_rmse_m"])
 
 
-def _evaluate(cached, wcfg):
-    false = missed = episodes = 0
-    minutes = 0.0
-    latencies, rmse = [], []
+def _evaluate(cached, wcfg, mode):
+    rows = []
     for rec, results, s in cached:
         active = _warnings(results, s["ego_speed"], rec.meta.dt, wcfg)
-        m = warning_metrics(active, s["gt_ttc"], s["t"], wcfg)
-        false += m["false_warnings"]
-        missed += m["missed"]
-        episodes += m["critical_episodes"]
-        minutes += rec.duration_s / 60.0
-        if math.isfinite(m["latency_s"]):
-            latencies.append(m["latency_s"])
-        e = estimate_metrics(s["est_gap"], s["est_rate"], s["gt_gap"], s["gt_rate"])
-        if math.isfinite(e["gap_rmse_m"]):
-            rmse.append(e["gap_rmse_m"])
-    out = {"false_warnings": false, "false_per_min": false / minutes if minutes else math.nan,
-           "missed": missed, "critical_episodes": episodes,
-           "missed_frac": missed / episodes if episodes else 0.0,
-           "latency_s": float(np.mean(latencies)) if latencies else math.nan,
-           "gap_rmse_m": float(np.mean(rmse)) if rmse else math.nan}
+        rows.append({"mode": mode, "duration_s": rec.duration_s,
+                     **estimate_metrics(s["est_gap"], s["est_rate"], s["gt_gap"], s["gt_rate"]),
+                     **warning_metrics(active, s["gt_ttc"], s["t"], wcfg)})
+    (summary,) = summarize(rows)
+    out = {key: summary[key] for key in ("false_warnings", "false_per_min", "missed", "critical_episodes")}
+    out["missed_frac"] = out["missed"] / out["critical_episodes"] if out["critical_episodes"] else 0.0
+    out.update(latency_s=summary["latency_s"], gap_rmse_m=summary["gap_rmse_m"])
     out["score"] = _score(out)
     return out
 
@@ -107,7 +97,7 @@ def run(cfg, paths, out_dir, quick=False, mode="fused"):
             wcfg = dataclasses.replace(cfg.warning, ttc_on_s=on, ttc_off_s=on + hysteresis, on_frames=frames)
             row = {"fusion.sigma_accel_mps2": sigma, "warning.ttc_on_s": on, "warning.ttc_off_s": round(on + hysteresis, 3),
                    "warning.on_frames": frames, "is_current": (sigma, on, round(hysteresis, 6), frames) == current}
-            row.update(_evaluate(cached, wcfg))
+            row.update(_evaluate(cached, wcfg, mode))
             rows.append(row)
         log.info("sigma_accel %.2f done (best so far %.3f)", sigma, min(r["score"] for r in rows))
 

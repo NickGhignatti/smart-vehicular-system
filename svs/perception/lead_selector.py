@@ -13,13 +13,17 @@ from svs.perception.detector import iou
 from svs.perception.radar import path_lateral
 
 
+def box_ground_distance(det, camera, border_px):
+    """Ground-plane distance of a box, or None when its bottom edge is cut off or above the horizon."""
+    if det.box[3] < camera.height - border_px:
+        return camera.ground_distance(det.bottom_v)
+    return None
+
+
 def rough_distance(det, camera, car_width_m, border_px):
     """Quick distance used only to sort and gate boxes (ground plane, else width)."""
-    if det.box[3] < camera.height - border_px:
-        d = camera.ground_distance(det.bottom_v)
-        if d is not None:
-            return d
-    return camera.width_distance(det.width, car_width_m)
+    d = box_ground_distance(det, camera, border_px)
+    return d if d is not None else camera.width_distance(det.width, car_width_m)
 
 
 class LeadSelector:

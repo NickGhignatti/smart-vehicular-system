@@ -1,10 +1,26 @@
-"""Helpers shared by the CLI apps: video, mount geometry."""
+"""Helpers shared by the CLI apps: video, mount geometry, CSV output."""
 
+import csv
 import logging
+import math
 
 import cv2
 
 log = logging.getLogger(__name__)
+
+
+def format_cell(value):
+    if isinstance(value, float):
+        return "n/a" if math.isnan(value) else f"{value:.3f}"
+    return str(value)
+
+
+def write_csv(rows, path):
+    with open(path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: format_cell(v) for k, v in row.items()})
 
 
 def open_video_writer(path, fps, width, height):

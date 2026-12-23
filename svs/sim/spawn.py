@@ -8,13 +8,9 @@ import math
 
 import carla
 
-from svs.sim.traffic import spawn_in_lane
+from svs.sim.traffic import angle_diff_deg, spawn_in_lane
 
 log = logging.getLogger(__name__)
-
-
-def angle_diff_deg(a, b):
-    return (a - b + 180.0) % 360.0 - 180.0
 
 
 def actor_name(actor):
