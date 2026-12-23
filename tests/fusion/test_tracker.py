@@ -115,6 +115,26 @@ def test_fused_init_trusts_camera_when_sensors_disagree():
     assert est.updated_by == ("camera",) and est.gap_m == pytest.approx(25)
 
 
+def test_fused_init_starts_from_the_radar_when_sensors_agree():
+    est = LeadTracker(CFG, "fused").step(DT, camera=cam(11.8), radar=radar(12, -8))
+    assert est.updated_by == ("radar", "camera")
+    assert 11.8 < est.gap_m < 12 and est.gap_rate_mps == pytest.approx(-8)
+
+
+@pytest.mark.parametrize("camera_gap, radar_gap, used", [
+    (11.8, 12.0, ("camera", "radar")),
+    (12.0, 11.8, ("radar", "camera")),
+])
+def test_closer_vehicle_takes_over_with_both_sensors(camera_gap, radar_gap, used):
+    t = LeadTracker(CFG, "fused")
+    for _ in range(10):
+        t.step(DT, camera=cam(40), radar=radar(40, 0))
+    for _ in range(CFG.reinit_closer_after):
+        est = t.step(DT, camera=cam(camera_gap), radar=radar(radar_gap, -8))
+    assert est.status == "tentative" and est.updated_by == used     # starts from the closer one
+    assert 11.8 < est.gap_m < 12 and est.gap_rate_mps == pytest.approx(-8, abs=0.1)
+
+
 def test_fused_beats_each_single_sensor():
     """Lead braking and accelerating (stop-and-go); fused gap RMSE <= best single sensor."""
     rng = np.random.default_rng(3)

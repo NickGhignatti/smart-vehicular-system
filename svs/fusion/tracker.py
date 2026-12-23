@@ -171,39 +171,22 @@ class LeadTracker(Estimator):
 
     def _initialize(self, camera, radar):
         """Start a tentative track; returns the sources used."""
-        if camera is not None and radar is not None:
-            if self._agree(camera, radar):
-                self._start(radar)
-                self._add_camera(camera)
-                return ("radar", "camera")
-            # Disagreement: trust the camera, which knows the object is a vehicle in our lane.
-            self._start(camera)
-            return ("camera",)
-        if radar is not None:
-            self._start(radar)
-            return ("radar",)
-        if camera is not None:
-            self._start(camera)
-            return ("camera",)
-        return ()
+        if camera is None and radar is None:
+            return ()
+        # Disagreement: trust the camera, which knows the object is a vehicle in our lane.
+        radar_first = camera is None or (radar is not None and self._agree(camera, radar))
+        return self._start_from(radar if radar_first else camera, camera, radar)
 
-    def _start_from(self, m, camera, radar):
-        """Start a tentative track on measurement m, adding the other sensor if it agrees."""
-        self._start(m)
-        if m.source == "radar" and camera is not None and self._agree(camera, m):
-            self._add_camera(camera)
-            return ("radar", "camera")
-        if m.source == "camera" and radar is not None and self._agree(m, radar):
-            z, H, R = _model(radar)
-            self.kf.update(z, H, R)
-            self.vehicle_hits = int(radar.vehicle_like)
-            return ("camera", "radar")
-        return (m.source,)
-
-    def _add_camera(self, camera):
-        z, H, R = _model(camera)
-        self.kf.update(z, H, R)
+    def _start_from(self, first, camera, radar):
+        """Start a tentative track on measurement first, adding the other sensor if it agrees."""
+        self._start(first)
+        if camera is None or radar is None or not self._agree(camera, radar):
+            return (first.source,)
+        second = camera if first is radar else radar
+        self.kf.update(*_model(second))
         self.camera_hits = 1
+        self.vehicle_hits = int(radar.vehicle_like)
+        return (first.source, second.source)
 
     def _start(self, m):
         if m.rate_mps is not None:
