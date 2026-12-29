@@ -15,6 +15,7 @@ from svs.driving_metrics import driving_metrics
 
 FT_TO_M = 0.3048
 DT_S = 0.1                       # NGSIM frame rate
+MS_PER_FRAME = 100
 WINDOW_S = 60.0                  # length of one scored window
 STOP_AND_GO_MAX_MPS = 30 / 3.6   # a stop-and-go window never goes faster than this ...
 STANDSTILL_MPS = 0.5             # ... and the follower stands still at least once
@@ -23,12 +24,13 @@ SMOOTHING_S = 1.0                # NGSIM speeds are noisy: at 0.5 s the noise al
 
 def read_vehicles(path):
     """NGSIM csv -> {vehicle_id: rows sorted by frame}; lengths and positions in metres, speeds in m/s."""
+    # vehicle_id and frame_id start again in every recording period: only the clock tells the cars apart.
     rows = {}
     with open(path, newline="") as handle:
         for row in csv.DictReader(handle):
             vehicle = int(row["vehicle_id"])
             rows.setdefault(vehicle, []).append((
-                int(row["frame_id"]), float(row["local_y"]) * FT_TO_M, float(row["v_length"]) * FT_TO_M,
+                int(row["global_time"]) // MS_PER_FRAME, float(row["local_y"]) * FT_TO_M, float(row["v_length"]) * FT_TO_M,
                 float(row["v_vel"]) * FT_TO_M, int(row["lane_id"]), int(row["preceding"]), row["location"]))
     return {vehicle: sorted(series) for vehicle, series in rows.items()}
 
