@@ -19,7 +19,7 @@ MS_PER_FRAME = 100
 WINDOW_S = 60.0                  # length of one scored window
 STOP_AND_GO_MAX_MPS = 30 / 3.6   # a stop-and-go window never goes faster than this ...
 STANDSTILL_MPS = 0.5             # ... and the follower stands still at least once
-SMOOTHING_S = 1.0                # NGSIM speeds are noisy: at 0.5 s the noise alone scores as jerk (3.2 vs 1.5 m/s³)
+SMOOTHING_S = 1.0                # NGSIM speeds are noisy: at 0.5 s the noise alone scores as jerk (3.1 vs 1.5 m/s³)
 
 
 def read_vehicles(path):
