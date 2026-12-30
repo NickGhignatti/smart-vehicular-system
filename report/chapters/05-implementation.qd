@@ -57,10 +57,10 @@ The lead is the **nearest box that enters our lane**. A box that was already the
 so that a vehicle near the border does not appear and disappear ([`svs/perception/lead_selector.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/lead_selector.py)).
 
 ```python "Wider gate for the vehicle that is already the lead." {#lst-lead}
-gate = self.lane_half_width_m
+gate = self.cfg.lane_half_width_m
 if (self.previous is not None
-        and iou(det.box, self.previous.box) >= self.min_iou):
-    gate += self.lane_margin_m
+        and iou(det.box, self.previous.box) >= self.cfg.lead_min_iou):
+    gate += self.cfg.lane_margin_m
 ```
 
 ![Lead selection](../figures/lead-selection.png "Green: the box chosen as lead, with its camera distance. Grey: the other detected vehicles.") {#fig-lead}

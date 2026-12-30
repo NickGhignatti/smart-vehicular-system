@@ -41,8 +41,10 @@ The radar error is drawn once per car, not once per point, so that more points d
 
 ### Metrics
 
-**Estimation** metrics compare the estimated gap with the true one, only when the car ahead is well inside our lane (less than 1 m off centre).
-A warning is **false** if there is no real danger nearby, that is, the true time to collision (TTC, time left before hitting the car ahead) never goes below 2.5 s.
+**Estimation** metrics compare the estimated gap with the true one, when the car ahead is within 50 m.
+The errors by distance use only the frames where that car is well inside our lane (less than 1 m off centre). The RMSE by sensor setting uses all of them.
+A situation is critical when the true time to collision (TTC, time left before hitting the car ahead) is below 2.5 s.
+A warning is **false** if the true TTC never goes below 3.0 s from 0.5 s before the warning to 0.5 s after it. The extra 0.5 s of TTC keeps borderline warnings from counting as false.
 
 **Driving** metrics describe how the ego moves:
 
