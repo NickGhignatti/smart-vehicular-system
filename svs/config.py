@@ -86,7 +86,7 @@ class CameraPerceptionConfig:
     yolo_confidence: float = 0.4
     # "Let it in" (svs.perception.cut_in): a car beside us whose inner box edge moves
     # towards the image centre this fast, for cut_in_frames frames in a row, while we are slow.
-    cut_in_speed_pxps: float = 120.0
+    cut_in_speed_pxps: float = 120.0   # in a 640 px wide image; scaled for the other widths
     cut_in_frames: int = 5
     cut_in_range_m: float = 12.0       # box bottom on the image border or closer than this
     cut_in_max_speed_mps: float = 15 / 3.6

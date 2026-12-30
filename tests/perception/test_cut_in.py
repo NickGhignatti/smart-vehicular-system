@@ -1,3 +1,7 @@
+import dataclasses
+
+import pytest
+
 from svs.config import CameraPerceptionConfig
 from svs.perception.cut_in import CutInWatch
 from svs.perception.detector import Detection
@@ -13,14 +17,14 @@ def shifted(det, du):
     return Detection((x1 + du, y1, x2 + du, y2), 1.0, "car")
 
 
-def run(boxes, speed=SLOW, yaw_rate=0.0, lead=lambda k: None):
-    watch = CutInWatch(CAMERA, CFG)
+def run(boxes, speed=SLOW, yaw_rate=0.0, lead=lambda k: None, camera=CAMERA):
+    watch = CutInWatch(camera, CFG)
     return [watch.update(DT, [b], lead(k), speed, yaw_rate) for k, b in enumerate(boxes)]
 
 
-def sliding_in(frames=20, lateral_speed=2.5):
+def sliding_in(frames=20, lateral_speed=2.5, camera=CAMERA):
     """A car 3 m ahead on our right, steering into our lane at lateral_speed m/s."""
-    return [car_detection(CAMERA, 3.0, lateral_m=3.5 - lateral_speed * k * DT) for k in range(frames)]
+    return [car_detection(camera, 3.0, lateral_m=3.5 - lateral_speed * k * DT) for k in range(frames)]
 
 
 def test_car_sliding_into_our_lane_triggers():
@@ -31,6 +35,13 @@ def test_car_sliding_into_our_lane_triggers():
 def test_car_from_the_left_triggers_too():
     boxes = [car_detection(CAMERA, 3.0, lateral_m=-3.5 + 2.5 * k * DT) for k in range(20)]
     assert run(boxes)[-1]
+
+
+@pytest.mark.parametrize("width, height", [(320, 180), (640, 360), (1280, 720)])
+@pytest.mark.parametrize("lateral_speed, triggers", [(1.3, False), (2.5, True)])
+def test_the_same_movement_gives_the_same_answer_at_every_resolution(width, height, lateral_speed, triggers):
+    camera = dataclasses.replace(CAMERA, width=width, height=height)
+    assert any(run(sliding_in(lateral_speed=lateral_speed, camera=camera), camera=camera)) == triggers
 
 
 def test_not_when_we_are_fast():
