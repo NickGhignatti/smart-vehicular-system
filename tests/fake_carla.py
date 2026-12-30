@@ -142,9 +142,6 @@ class FakeVehicle(FakeActor):
     def set_autopilot(self, enabled=True, *args):
         pass
 
-    def set_target_velocity(self, velocity):
-        self.v = math.hypot(velocity.x, velocity.y)
-
     def physics(self, dt):
         c = self.control
         accel = 3.5 * c.throttle - 8.0 * max(c.brake, 1.0 if c.hand_brake else 0.0) - 0.15 * (self.v > 0)
@@ -263,9 +260,6 @@ class FakeWorld:
     def set_weather(self, weather):
         self.weather = weather
 
-    def get_actors(self):
-        return list(self.actors)
-
     def try_spawn_actor(self, bp, transform, attach_to=None):
         if bp.id.startswith("vehicle."):
             for a in self.actors:
@@ -316,6 +310,3 @@ class FakeClient:
 
     def load_world(self, name):
         return FakeClient.world
-
-    def get_available_maps(self):
-        return ["/Game/Carla/Maps/FakeTown"]

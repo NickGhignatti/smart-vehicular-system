@@ -130,8 +130,7 @@ class Pipeline:
         return nearest
 
 
-def replay(recording, cfg, mode, seed=None):
+def replay(recording, cfg, mode):
     """Run the pipeline over a whole recording (open loop); returns the list of StepResults."""
-    seed = recording.meta.seed if seed is None else seed
-    pipeline = Pipeline(cfg, recording.meta, mode, seed)
+    pipeline = Pipeline(cfg, recording.meta, mode, recording.meta.seed)
     return [pipeline.step(frame) for frame in recording]

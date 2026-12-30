@@ -55,12 +55,13 @@ def _shade_events(ax, events, label=False, span=100.0):
             last_label_end = start + 0.11 * span
 
 
-def plot_run(recording, series_by_mode, path, ttc_on_s, label_ttc_s, title=None, filtered=("camera", "radar", "fused")):
+def plot_run(recording, series_by_mode, path, ttc_on_s, label_ttc_s):
     """Timeline of one recording: gap, closing speed, TTC and the warning of every mode."""
     first = next(iter(series_by_mode.values()))
     t = first["t"]
     events = recording.meta.events
     modes = list(series_by_mode)
+    filtered = ("camera", "radar", "fused")
     fig, axes = plt.subplots(4, 1, figsize=(11, 9.5), sharex=True,
                              gridspec_kw={"height_ratios": [3, 2, 2, 0.35 * (len(modes) + 1)]})
     fig.patch.set_facecolor(SURFACE)
@@ -129,7 +130,7 @@ def plot_run(recording, series_by_mode, path, ttc_on_s, label_ttc_s, title=None,
     ax.grid(False)
     ax.set_xlabel("time [s]")
 
-    fig.suptitle(title or f"{recording.meta.scenario} (seed {recording.meta.seed}, {recording.meta.source})",
+    fig.suptitle(f"{recording.meta.scenario} (seed {recording.meta.seed}, {recording.meta.source})",
                  color=INK, fontsize=11, x=0.01, ha="left")
     fig.text(0.01, 0.005, "gray bands: scripted events; "
              "strips: warning on (hatched = raw baseline); red = ground-truth TTC below the warning threshold",
