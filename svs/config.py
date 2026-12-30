@@ -41,7 +41,7 @@ class CameraConfig:
     width: int = 640
     height: int = 360
     # 60 deg instead of 90: cars stay detectable to ~50 m (vs ~30 m) and the monocular
-    # distance error per pixel is roughly halved. See README "Camera field of view".
+    # distance error per pixel is roughly halved. See chapter 2 of the report.
     fov: float = 60.0
     # Windshield mount; the slight downward pitch keeps the lead's wheels in view down to a ~1.7 m gap.
     x: float = 1.8
