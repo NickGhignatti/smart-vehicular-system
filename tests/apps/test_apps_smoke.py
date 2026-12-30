@@ -118,6 +118,15 @@ def test_evaluate_on_fake_recording(cfg):
     assert "1.5-3" in (cfg.output_dir / "report" / "by_range.csv").read_text()
 
 
+def test_evaluate_keeps_the_recordings_in_the_given_order(tmp_path):
+    from svs.apps import evaluate
+    paths = [following_recording(seconds).save(tmp_path / f"{seconds}.npz") for seconds in (30.0, 2.0)]     # the slowest first
+    evaluate.run(load_config(), paths, tmp_path / "report", modes=["fused"], plots=False)
+    header, *rows = (tmp_path / "report" / "metrics.csv").read_text().splitlines()
+    column = header.split(",").index("duration_s")
+    assert [float(row.split(",")[column]) for row in rows] == [30.0, 2.0]
+
+
 def test_run_app_with_metrics_records_the_pedals_and_scores_the_drive(cfg):
     from svs.apps import run_scenario
     path = run_scenario.run(cfg, scenario="fast_jam", seed=2, seconds=20.0, display=False, metrics=True)
