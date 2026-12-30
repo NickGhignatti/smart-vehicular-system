@@ -12,18 +12,19 @@ from svs.data.recording import FrameData, LeadTruth, Recording
 from tests.synthetic import following_recording, make_meta
 
 
-def write_ngsim(path, leader_speed_mps, gaps_m=(5.0,), length_m=4.5):
+def write_ngsim(path, leader_speed_mps, gaps_m=(5.0,), length_m=4.5, direction=1):
     """Leader (id 1) drives the given speeds; follower (id 2) holds the same speed behind it.
-    One recording period, an hour apart, for each gap: the ids start again in every period."""
+    One recording period, an hour apart, for each gap: the ids start again in every period.
+    direction: -1 for a road where local_y goes down as the cars move."""
     with open(path, "w", newline="") as handle:
         out = csv.writer(handle)
         out.writerow(["vehicle_id", "global_time", "local_y", "v_length", "v_vel", "lane_id", "preceding", "location"])
         for period, gap_m in enumerate(gaps_m):
             y_leader = 100.0
             for frame, speed in enumerate(leader_speed_mps, start=1):
-                y_leader += speed * DT_S
+                y_leader += direction * speed * DT_S
                 time_ms = 1113433135300 + period * 3600_000 + frame * 100
-                for vehicle, y, preceding in ((1, y_leader, 0), (2, y_leader - length_m - gap_m, 1)):
+                for vehicle, y, preceding in ((1, y_leader, 0), (2, y_leader - direction * (length_m + gap_m), 1)):
                     out.writerow([vehicle, time_ms, y / FT_TO_M, length_m / FT_TO_M, speed / FT_TO_M, 2, preceding, "i-80"])
 
 
@@ -45,6 +46,16 @@ def test_cars_with_the_same_id_in_two_periods_are_not_mixed(tmp_path):
     windows = list(stop_and_go_windows(read_vehicles(tmp_path / "a.csv")))
 
     assert [np.unique(w.truth_array("gap_m").round(3)).tolist() for w in windows] == [[5.0], [9.0]]
+
+
+def test_the_gap_is_positive_when_local_y_goes_down(tmp_path):
+    frames = int(WINDOW_S / DT_S)
+    write_ngsim(tmp_path / "a.csv", np.where(np.arange(frames) < frames // 2, 0.0, 3.0), direction=-1)
+
+    windows = list(stop_and_go_windows(read_vehicles(tmp_path / "a.csv")))
+
+    assert len(windows) == 1
+    assert np.allclose(windows[0].truth_array("gap_m"), 5.0, atol=0.01)
 
 
 def test_free_flowing_traffic_is_not_a_window(tmp_path):
