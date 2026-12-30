@@ -3,7 +3,7 @@
 import logging
 
 from svs.scenarios import CUT_IN_DURATION_S, SLOW_SCENARIOS, DriverModel, DriverParams
-from svs.sim.ground_truth import lead_truth, speed_mps
+from svs.sim.ground_truth import half_length_m, lead_truth, speed_mps
 from svs.sim.spawn import actor_name
 from svs.sim.traffic import LaneKeeper
 
@@ -118,7 +118,7 @@ def _fits(ego, car, gap, slow, lead_speed_mps):
     if not 2.0 < abs(relative.lateral_m) < 5.0:              # the lane right next to the ego
         return False
     clearance_m = SLOW_CUT_IN_CLEARANCE_M if slow else FAST_CUT_IN_CLEARANCE_M
-    length = 2.0 * car.actor.bounding_box.extent.x
+    length = 2.0 * half_length_m(car.actor)
     # once in our lane
     ahead = relative.gap_m + (speed_mps(car.actor) - speed_mps(ego)) * CUT_IN_LANE_ENTRY_S
     if slow:

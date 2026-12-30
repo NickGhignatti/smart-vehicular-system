@@ -14,6 +14,14 @@ def speed_mps(actor):
     return math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
 
 
+def half_length_m(actor):
+    """Half the length of a car."""
+    # Every read of bounding_box is a network call, and the size of a car never changes.
+    if not hasattr(actor, "svs_half_length_m"):
+        actor.svs_half_length_m = actor.bounding_box.extent.x
+    return actor.svs_half_length_m
+
+
 def lead_truth(ego, lead):
     """Truth for one ego/lead pair, measured on the ego heading axis (through the ego origin).
 
@@ -27,7 +35,7 @@ def lead_truth(ego, lead):
 
     longitudinal = _dot(offset, forward)
     lateral = _dot(offset, ego_tf.get_right_vector())
-    gap = longitudinal - ego.bounding_box.extent.x - lead.bounding_box.extent.x
+    gap = longitudinal - half_length_m(ego) - half_length_m(lead)
     range_rate = _dot(lead.get_velocity() - ego.get_velocity(), forward)
 
     return LeadTruth(
@@ -99,7 +107,7 @@ def route_lead_truth(ego, vehicle, route_xy, lane_half_width_m=1.75):
     if distance > lane_half_width_m:
         return None
     _, s_ego, (ex, ey) = project_on_polyline(route_xy, (ego_loc.x, ego_loc.y))
-    gap = s_vehicle - s_ego - ego.bounding_box.extent.x - vehicle.bounding_box.extent.x
+    gap = s_vehicle - s_ego - half_length_m(ego) - half_length_m(vehicle)
     v, ve = vehicle.get_velocity(), ego.get_velocity()
     range_rate = (v.x * tx + v.y * ty) - (ve.x * ex + ve.y * ey)
     return LeadTruth(
