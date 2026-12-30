@@ -94,10 +94,13 @@ The power at each instant is $ F v $. **Traction energy** adds it up while $ F $
 
 .include {../tables/estimation-by-range.qd}
 
-- The **radar** is accurate above 1.5 m (0.03 – 0.10 m).
-- The **camera** is much worse (0.16 – 0.77 m): from a single image, distance can only be guessed, and the guess gets worse with distance.
-- The **fusion** beats the radar between 1.5 and 3 m, matches it between 3 and 5 m, and is worse beyond 5 m (0.133 against 0.040 m).
-- Below 1.5 m there are few frames and the camera no longer sees the bottom of the car ahead, so no estimate is reliable.
+- The **radar** is accurate above 1.5 m (0.03 – 0.09 m).
+- The **camera** is much worse (0.14 – 0.74 m): from a single image, distance can only be guessed, and the guess gets worse with distance.
+- The **fusion** beats the radar between 1.5 and 3 m, matches it between 3 and 5 m, and is worse beyond 5 m (0.090 against 0.050 m).
+- Below 1.5 m there are few frames and all the errors are large (0.33 – 1.72 m).
+
+Most of the error up close comes from the six cut-in runs, when the car ahead changes. In the six jam runs the error stays small at every distance, also below 1.5 m: 0.02 – 0.04 m for the radar, 0.03 – 0.07 m for the fusion, 0.03 – 0.13 m for the camera.
+There the fusion never beats the radar: its advantage between 1.5 and 3 m comes only from the cut-in runs (0.040 against 0.121 m).
 
 The camera does not help the warnings either: the radar alone gives the same result as the fusion (.ref {tab-settings-estimation}).
 The camera alone gives many false warnings, the fusion none.
@@ -115,13 +118,14 @@ $ \sigma_{camera} = \sqrt{ \left( \frac{1}{\sigma_{ground}^2} + \frac{1}{\sigma_
 
 Here $ \sigma_{ground} $ and $ \sigma_{width} $ are the errors of the ground-plane and known-width methods. Both grow with the distance, because a far car covers few pixels.
 
-At first $ \sigma_{model} $ was 0.08 m, and the fusion was worse than the radar even between 3 and 5 m.
+At first $ \sigma_{model} $ was 0.08 m. With this value the fusion is worse than the radar even between 1.5 and 3 m (RMSE of 0.097 against 0.087 m).
 The reason: the filter assumes that the error changes at every frame, but the camera repeats almost the same error for many frames. So the filter trusted it too much.
 .ref {tab-floor} shows the effect of a larger $ \sigma_{model} $ on the 12 baseline recordings.
 
 .include {../tables/camera-error.qd}
 
-We chose 0.25 m using the same recordings that measure it, so we checked it on four new runs of 300 s.
+No value is the best at every distance, but 0.25 m is close to the best in all three columns.
+We chose it using the same recordings that measure it, so we checked it on four new runs of 300 s.
 .ref {tab-long-estimation} compares the fusion with the radar there: better up close, worse far away, as before.
 Making the camera error larger or smaller by a constant factor only moves the problem from one range to the other. Weights that depend on distance are a possible next step.
 
@@ -161,6 +165,7 @@ The scenario matters much more than the sensors (.ref {tab-scenarios-driving}, 1
 
 All 16 contacts happen in the cut-in scenarios, in 15 of their 30 runs. There the runner also had to brake for safety 256 times, against none in the jam scenarios.
 In the runs we checked, the cutting car hits the ego on the side, where our front camera and radar cannot see it. They see it only once it is in front.
+It happens when the ego moves off again: the lane ahead looks free for 6 – 7 m, but the other car is still beside it.
 So the limit is the sensor set, not the estimate, and this is why changing sensor settings does not help.
 
 Longer runs of 300 s ended without contacts (.ref {tab-long-driving}).
