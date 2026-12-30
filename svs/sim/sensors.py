@@ -21,8 +21,7 @@ def spawn_camera(world, parent, cfg, role_name="svs_front_camera", blueprint="se
     """Front camera. Pass blueprint="sensor.camera.instance_segmentation"
     with the same cfg to get a second camera aligned pixel-for-pixel with the RGB one."""
     bp = world.get_blueprint_library().find(blueprint)
-    _set_attributes(bp, image_size_x=cfg.width, image_size_y=cfg.height, fov=cfg.fov,
-                    sensor_tick=cfg.sensor_tick, role_name=role_name)
+    _set_attributes(bp, image_size_x=cfg.width, image_size_y=cfg.height, fov=cfg.fov, role_name=role_name)
     transform = carla.Transform(carla.Location(x=cfg.x, z=cfg.z), carla.Rotation(pitch=cfg.pitch))
     return world.spawn_actor(bp, transform, attach_to=parent)
 
@@ -30,8 +29,7 @@ def spawn_camera(world, parent, cfg, role_name="svs_front_camera", blueprint="se
 def spawn_radar(world, parent, cfg, role_name="svs_front_radar"):
     bp = world.get_blueprint_library().find("sensor.other.radar")
     _set_attributes(bp, horizontal_fov=cfg.horizontal_fov, vertical_fov=cfg.vertical_fov,
-                    points_per_second=cfg.points_per_second, range=cfg.range,
-                    sensor_tick=cfg.sensor_tick, role_name=role_name)
+                    points_per_second=cfg.points_per_second, range=cfg.range, role_name=role_name)
     transform = carla.Transform(carla.Location(x=cfg.x, z=cfg.z))
     return world.spawn_actor(bp, transform, attach_to=parent)
 

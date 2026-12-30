@@ -39,6 +39,14 @@ def test_run_app_saves_a_usable_recording(cfg, scenario):
     assert fake_carla.FakeClient.world.actors == []
 
 
+def test_every_frame_has_sensor_data_with_a_short_world_step(cfg):
+    from svs.apps import run_scenario
+    cfg = dataclasses.replace(cfg, carla=dataclasses.replace(cfg.carla, fixed_delta_seconds=0.025), sensor_timeout=0.01)
+    rec = Recording.load(run_scenario.run(cfg, scenario="slow_jam", seed=3, seconds=2.0, display=False))
+    assert sum(not f.detections for f in rec) == 0
+    assert sum(len(f.radar_points) == 0 for f in rec) == 0
+
+
 def test_q_in_the_window_stops_the_run_and_keeps_the_recording(cfg, monkeypatch):
     from svs.apps import run_scenario
     monkeypatch.setattr(run_scenario.cv2, "imshow", lambda *args: None)

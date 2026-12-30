@@ -43,8 +43,6 @@ class CameraConfig:
     # 60 deg instead of 90: cars stay detectable to ~50 m (vs ~30 m) and the monocular
     # distance error per pixel is roughly halved. See README "Camera field of view".
     fov: float = 60.0
-    # Same as the world step, so in synchronous mode every tick has an image.
-    sensor_tick: float = 0.05
     # Windshield mount; the slight downward pitch keeps the lead's wheels in view down to a ~1.7 m gap.
     x: float = 1.8
     z: float = 1.4
@@ -107,7 +105,6 @@ class RadarConfig:
     vertical_fov: float = 10.0
     points_per_second: int = 6000
     range: float = 80.0
-    sensor_tick: float = 0.05
     # Front bumper mount.
     x: float = 2.0
     z: float = 1.0
