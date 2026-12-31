@@ -1,7 +1,7 @@
 | Scenario | Runs | Jerk [m/s³] | Min. TTC [s] | Runs with a contact | Contacts | Safety brakes |
 |---|---|---|---|---|---|---|
-| slow jam | 15 | 1.35 | 3.16 | 0 | 0 | 0 |
-| slow cut-in | 15 | 1.84 | 1.28 | 5 | 5 | 158 |
-| fast jam | 15 | 1.41 | 3.35 | 0 | 0 | 0 |
-| fast cut-in | 15 | 1.77 | 3.31 | 10 | 11 | 98 |
+| slow jam | 15 | 1.33 | 3.15 | 0 | 0 | 0 |
+| slow cut-in | 15 | 1.75 | 1.17 | 5 | 5 | 105 |
+| fast jam | 15 | 1.40 | 3.30 | 0 | 0 | 0 |
+| fast cut-in | 15 | 1.84 | 3.28 | 8 | 8 | 99 |
 "Driving metrics by scenario (median over the runs; the other columns are totals)" {#tab-scenarios-driving}
