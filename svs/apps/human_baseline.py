@@ -67,7 +67,8 @@ def window_recording(follower_rows, leader_rows, location, vehicle):
     """One window as a Recording; the gap is bumper to bumper."""
     frames = []
     for k, (own, lead) in enumerate(zip(follower_rows, leader_rows)):
-        gap = lead[1] - own[1] - lead[2]
+        # local_y goes down for cars driving south.
+        gap = abs(lead[1] - own[1]) - lead[2]
         rate = lead[3] - own[3]
         truth = LeadTruth(gap_m=gap, lateral_m=0.0, range_rate_mps=rate, lead_speed_mps=lead[3])
         frames.append(FrameData(frame=k, timestamp=k * DT_S, ego_speed_mps=own[3], detections=[],
