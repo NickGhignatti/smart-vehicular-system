@@ -252,11 +252,12 @@ A front camera and a front radar see a car beside the ego only partially, and it
 The cut-in watch ([`svs/perception/cut_in.py`](https://github.com/NickGhignatti/smart-vehicular-system/blob/master/svs/perception/cut_in.py)) therefore does not use any distance:
 it follows the edge of the box that faces our lane. If the edge moves towards the centre of the image
 fast and for several frames, while the ego is slow, the controller stops gently and lets the car in.
+The speed limit is 120 pixels per second in a 640 px wide image. It scales with the width, so the camera resolution does not change the rule.
 
 ```python "Is the car beside us coming in?" {#lst-cutin}
 inward = -side * (inner - prev_inner + rotation) / dt
 speed = prev["speed"] + cfg.cut_in_smoothing * (inward - prev["speed"])
-moving_in = (speed > cfg.cut_in_speed_pxps and close
+moving_in = (speed > self.min_speed_pxps and close
              and not_shrinking and not is_lead)
 ```
 

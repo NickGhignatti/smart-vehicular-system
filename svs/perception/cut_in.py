@@ -23,6 +23,7 @@ class CutInWatch:
         """camera: PinholeCamera; cfg: CameraPerceptionConfig (cut_in_* fields)."""
         self.camera = camera
         self.cfg = cfg
+        self.min_speed_pxps = cfg.cut_in_speed_pxps * camera.width / 640
         self.tracks = []        # dicts: box, side, speed (px/s inwards, smoothed), frames
         self.timer = 0.0        # time left to wait for the car we are letting in
 
@@ -48,7 +49,7 @@ class CutInWatch:
             close = bottom >= cam.height - cfg.border_px or (cam.ground_distance(bottom) or 1e9) < cfg.cut_in_range_m
             not_shrinking = bottom >= prev["box"][3] - cfg.sigma_px
             is_lead = lead is not None and iou(lead.box, det.box) >= cfg.cut_in_min_iou
-            moving_in = speed > cfg.cut_in_speed_pxps and close and not_shrinking and not is_lead
+            moving_in = speed > self.min_speed_pxps and close and not_shrinking and not is_lead
             frames = prev["frames"] + 1 if moving_in else 0
             if frames >= cfg.cut_in_frames and ego_speed_mps < cfg.cut_in_max_speed_mps:
                 self.timer = cfg.cut_in_hold_s
