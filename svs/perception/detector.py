@@ -89,11 +89,12 @@ class InstanceSegmentationDetector:
         vehicle = np.isin(tags, list(VEHICLE_TAGS))
         detections = []
         for instance_id in np.unique(ids[vehicle]):
-            rows, cols = np.nonzero(vehicle & (ids == instance_id))
-            if rows.size < self.min_pixels:
+            own = vehicle & (ids == instance_id)
+            if np.count_nonzero(own) < self.min_pixels:
                 continue
+            cols, rows = np.flatnonzero(own.any(axis=0)), np.flatnonzero(own.any(axis=1))
             box = (float(cols.min()), float(rows.min()), float(cols.max() + 1), float(rows.max() + 1))
-            label = VEHICLE_TAGS[int(np.bincount(tags[rows, cols]).argmax())]
+            label = VEHICLE_TAGS[int(np.bincount(tags[own]).argmax())]
             detections.append(Detection(box, 1.0, label))
         return detections
 
