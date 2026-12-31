@@ -5,6 +5,7 @@ They catch crashes and wiring mistakes before a real (and scarce) simulator sess
 
 import dataclasses
 import itertools
+from types import SimpleNamespace as NS
 
 import carla
 import numpy as np
@@ -45,6 +46,25 @@ def test_every_frame_has_sensor_data_with_a_short_world_step(cfg):
     rec = Recording.load(run_scenario.run(cfg, scenario="slow_jam", seed=3, seconds=2.0, display=False))
     assert sum(not f.detections for f in rec) == 0
     assert sum(len(f.radar_points) == 0 for f in rec) == 0
+
+
+@pytest.mark.parametrize("detector, video, cameras", [
+    ("instance", False, ["instance_segmentation"]),
+    ("instance", True, ["rgb", "instance_segmentation"]),
+    ("yolo", False, ["rgb"])])
+def test_a_run_spawns_only_the_cameras_it_uses(cfg, monkeypatch, detector, video, cameras):
+    from svs.apps import run_scenario
+    spawned, spawn = [], fake_carla.FakeWorld.spawn_actor
+
+    def spy(self, bp, *args, **kwargs):
+        spawned.append(bp.id)
+        return spawn(self, bp, *args, **kwargs)
+
+    monkeypatch.setattr(fake_carla.FakeWorld, "spawn_actor", spy)
+    monkeypatch.setattr(run_scenario, "YoloDetector", lambda cfg: NS(detect=lambda image: []))
+    path = run_scenario.run(cfg, seed=3, seconds=1.0, detector_name=detector, display=False, video=video)
+    assert [i for i in spawned if "camera" in i] == [f"sensor.camera.{name}" for name in cameras]
+    assert Recording.load(path).meta.camera_mount_height_m == pytest.approx(1.4)
 
 
 def test_q_in_the_window_stops_the_run_and_keeps_the_recording(cfg, monkeypatch):

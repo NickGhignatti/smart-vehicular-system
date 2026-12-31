@@ -72,7 +72,7 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
         sim.world.set_weather(_weather(weather))
         traffic = TrafficQueue(sim, plan, seed)
         ego_lane = LaneKeeper(sim.world.get_map(), traffic.ego)
-        sensors = EgoSensors(sim, cfg, ego_lane, traffic.vehicles)
+        sensors = EgoSensors(sim, cfg, ego_lane, traffic.vehicles, needs_picture=display or video)
         meta = _recording_meta(sim, cfg, plan, sensors, notes=f"weather={weather} mode={mode}")
         traffic.prepare_cut_in(meta)
         recording = Recording(meta)
@@ -112,20 +112,25 @@ class EgoSensors:
     Creating it also waits for the cars to rest on the road, so the camera height can be measured.
     """
 
-    def __init__(self, sim, cfg, ego_lane, vehicles):
-        """ego_lane: LaneKeeper of the ego; vehicles: the actors that can be its lead."""
+    def __init__(self, sim, cfg, ego_lane, vehicles, needs_picture):
+        """ego_lane: LaneKeeper of the ego; vehicles: the actors that can be its lead;
+        needs_picture: False skips the RGB camera, unless the detector uses it."""
         self.ego = ego_lane.vehicle
         self._ego_lane = ego_lane
         self._vehicles = vehicles
         self._dt = cfg.carla.fixed_delta_seconds
         self._clean_detector = self._yolo = None
         self._sync = SensorSync(timeout=cfg.sensor_timeout)
-        self.camera = sim.track(spawn_camera(sim.world, self.ego, cfg.camera))
-        self._sync.add("rgb", self.camera)
-        if cfg.camera_perception.detector == "instance":
-            self._sync.add("instance", sim.track(spawn_camera(
+        uses_instance = cfg.camera_perception.detector == "instance"
+        if needs_picture or not uses_instance:
+            self.camera = sim.track(spawn_camera(sim.world, self.ego, cfg.camera))
+            self._sync.add("rgb", self.camera)
+        if uses_instance:
+            # Same mount as the RGB camera, so either one gives the camera height.
+            self.camera = sim.track(spawn_camera(
                 sim.world, self.ego, cfg.camera, role_name="svs_front_instance",
-                blueprint="sensor.camera.instance_segmentation")))
+                blueprint="sensor.camera.instance_segmentation"))
+            self._sync.add("instance", self.camera)
             self._clean_detector = InstanceSegmentationDetector(cfg.camera_perception.instance_min_pixels)
         else:
             self._yolo = YoloDetector(cfg.camera_perception)
@@ -135,7 +140,8 @@ class EgoSensors:
         self._previous_yaw_deg = self.ego.get_transform().rotation.yaw
 
     def read(self, frame, t):
-        """(FrameData, camera image) of the world frame; the image is None if it did not arrive in time.
+        """(FrameData, RGB image) of the world frame; the image is None if it did not arrive in time or
+        there is no RGB camera.
         Call it once per tick: the yaw rate is the change since the previous call."""
         data = self._sync.get(frame)
         points = radar_to_array(data["radar"]) if data["radar"] is not None else np.empty((0, 4))
@@ -143,7 +149,7 @@ class EgoSensors:
             frame, round(t, 6), speed_mps(self.ego), self._detect(data), points,
             _truth_in_lane(self._ego_lane, self._vehicles), ego_yaw_rate_rps=self._yaw_rate_rps(),
             collision=self.collisions.since(frame, t))
-        return frame_data, data["rgb"]
+        return frame_data, data.get("rgb")
 
     def _detect(self, data):
         if data.get("instance") is not None:
