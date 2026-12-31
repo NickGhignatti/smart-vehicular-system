@@ -12,15 +12,15 @@ In this mode the server advances only when the client requests a new tick, so ev
 and the processing time of the client does not change the simulated dynamics.
 All random choices (spawn points, vehicle models, scenario events) are drawn from a seeded generator, so every run can be reproduced.
 
-The scenarios run on **Town06** and **Town04**, which offer long straight roads with several lanes in the same direction.
+The scenarios run on **Town06**, which offers long straight roads with several lanes in the same direction.
 Straight sections are needed to separate the behaviour of the estimator from the lane-keeping errors of the scripted vehicles on curves,
-and the adjacent lane is used for cut-in and overtaking events.
+and the adjacent lane is used for cut-in events.
 
 ## Vehicles and reference frame
 
 The ego vehicle is a Tesla Model 3 and the lead vehicle a Lincoln MKZ 2020, chosen from the CARLA blueprint library
 (a random four-wheeled vehicle is used if a model is not available in the server build).
-Both vehicles are spawned on the same lane of a straight road segment of at least 250 m.
+Both vehicles are spawned on the same lane, at the start of a straight road segment of 150 m. If the map has none that long, a shorter one is accepted, but never below 80 m.
 
 Sensor positions are expressed in the reference frame of the ego vehicle used by CARLA (and by Unreal Engine):
 the $ x $ axis points forward, the $ y $ axis to the right and the $ z $ axis upwards, with the origin at the vehicle actor location.
