@@ -4,6 +4,7 @@ They catch crashes and wiring mistakes before a real (and scarce) simulator sess
 """
 
 import dataclasses
+import itertools
 
 import carla
 import numpy as np
@@ -45,6 +46,23 @@ def test_q_in_the_window_stops_the_run_and_keeps_the_recording(cfg, monkeypatch)
     monkeypatch.setattr(run_scenario.cv2, "destroyAllWindows", lambda: None)
     path = run_scenario.run(cfg, scenario="slow_jam", seed=3, seconds=8.0, display=True)
     assert len(Recording.load(path)) == 1
+
+
+def test_a_run_cut_short_is_kept_apart_from_the_whole_ones(cfg, monkeypatch):
+    from svs.apps import run_scenario
+    tick, ticks = fake_carla.FakeWorld.tick, itertools.count()
+
+    def dying_tick(self, *args):
+        if next(ticks) >= 60:
+            raise RuntimeError("time-out while waiting for the simulator")
+        return tick(self, *args)
+
+    monkeypatch.setattr(fake_carla.FakeWorld, "tick", dying_tick)
+    with pytest.raises(RuntimeError):
+        run_scenario.run(cfg, scenario="slow_jam", seed=3, seconds=8.0, display=False, video=True, metrics=True)
+    runs = cfg.output_dir / "recordings" / "carla"
+    assert [p.name for p in runs.iterdir()] == ["partial"]                 # evaluate and benchmark.sh read only `runs`
+    assert sorted(p.suffix for p in (runs / "partial").iterdir()) == [".csv", ".mp4", ".npz"]
 
 
 def test_session_restores_the_shared_server_when_interrupted(cfg):

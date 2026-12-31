@@ -94,6 +94,9 @@ Scenarios, all a stop-and-go queue on a multi-lane road: `slow_jam`, `slow_cut_i
 `fast_jam`, `fast_cut_in` (3-5 m gaps). Weather: `--weather HardRainNoon` (any
 `carla.WeatherParameters` preset). The display window is on by default; `q` quits.
 
+A run cut short (Ctrl+C, `q`, a server crash) is saved in `recordings/carla/partial/`: `evaluate` on
+the folder and `benchmark.sh` ignore it.
+
 Every simulator run uses synchronous mode (`FIXED_DELTA_SECONDS`, default 0.05 s), reads sensor
 data matched to the simulation frame, and on exit destroys its actors and restores the server
 settings, so a crashed run does not leave a shared simulator frozen.

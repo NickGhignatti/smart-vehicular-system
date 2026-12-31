@@ -13,7 +13,8 @@ Ground truth follows the ego lane through curves and junctions (centre line ahea
 map, svs.sim.traffic.lane_route), and the frames also store the ego yaw rate (for the curved
 sensor corridors).
 
-The recording is saved to OUTPUT_DIR/recordings/carla/ (also on Ctrl+C).
+The recording is saved to OUTPUT_DIR/recordings/carla/, or to its partial/ subfolder when the run is
+cut short (Ctrl+C, q in the window, an error).
 """
 
 import dataclasses
@@ -94,8 +95,13 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
             log.info("Interrupted")
         finally:
             view.close()
-            if len(recording):
+            if len(recording) == len(plan.lead_speed):
                 _save(recording, out, cfg, metrics)
+            elif len(recording):      # evaluate and benchmark.sh must not take it for a whole run
+                video_path, out = out.with_suffix(".mp4"), out.parent / "partial" / out.name
+                _save(recording, out, cfg, metrics)
+                if video:
+                    video_path.rename(out.with_suffix(".mp4"))
             _warn_about_contacts(recording, sensors.collisions)
     return out
 
