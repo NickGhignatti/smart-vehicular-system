@@ -10,6 +10,8 @@ Outputs in --out:
 """
 
 import logging
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 import numpy as np
 
@@ -39,24 +41,29 @@ def markdown_table(summary):
     return "\n".join(lines)
 
 
+def _evaluate_one(path, cfg, modes, plot_dir):
+    recording = Recording.load(path)
+    rows, series = evaluate_recording(recording, cfg, modes)
+    if plot_dir:
+        plot_run(recording, series, plot_dir / f"{path.stem}.png", ttc_on_s=cfg.warning.ttc_on_s, label_ttc_s=cfg.warning.label_ttc_s)
+    return driving_row(recording, cfg), rows, {mode: (s["est_gap"], s["gt_gap"], s["gt_lateral"]) for mode, s in series.items()}
+
+
 def run(cfg, paths, out_dir, modes=MODES, plots=True):
     out_dir.mkdir(parents=True, exist_ok=True)
     rows, driving = [], []
     estimates = {mode: ([], [], []) for mode in modes}      # estimated gap, true gap, true lateral; all recordings
-    for path in paths:
-        recording = Recording.load(path)
-        driving.append(driving_row(recording, cfg))
-        rec_rows, series = evaluate_recording(recording, cfg, modes)
-        rows.extend(rec_rows)
-        for mode, s in series.items():
-            estimates[mode][0].append(s["est_gap"])
-            estimates[mode][1].append(s["gt_gap"])
-            estimates[mode][2].append(s["gt_lateral"])
-        for row in rec_rows:
-            log.info("%-24s %-10s gap RMSE %5.2f m  false %d  missed %d/%d", row["recording"], row["mode"],
-                     row["gap_rmse_m"], row["false_warnings"], row["missed"], row["critical_episodes"])
-        if plots:
-            plot_run(recording, series, out_dir / f"{path.stem}.png", ttc_on_s=cfg.warning.ttc_on_s, label_ttc_s=cfg.warning.label_ttc_s)
+    evaluate_one = partial(_evaluate_one, cfg=cfg, modes=modes, plot_dir=out_dir if plots else None)
+    with ProcessPoolExecutor() as pool:
+        for driving_metrics, rec_rows, gaps in pool.map(evaluate_one, paths):
+            driving.append(driving_metrics)
+            rows.extend(rec_rows)
+            for mode, arrays in gaps.items():
+                for values, array in zip(estimates[mode], arrays):
+                    values.append(array)
+            for row in rec_rows:
+                log.info("%-24s %-10s gap RMSE %5.2f m  false %d  missed %d/%d", row["recording"], row["mode"],
+                         row["gap_rmse_m"], row["false_warnings"], row["missed"], row["critical_episodes"])
 
     summary = summarize(rows)
     write_csv(rows, out_dir / "metrics.csv")
