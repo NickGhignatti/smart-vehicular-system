@@ -68,24 +68,23 @@ python -m svs human-baseline outputs/recordings/carla ngsim_i80.csv   # NGSIM dr
 ### Human driver data (NGSIM)
 
 The data set is [NGSIM vehicle trajectories](https://data.transportation.gov/d/8ect-6jqj) (public, no account).
-This rebuilds `outputs/human/` as used in the report: 783 windows, 146 of them slow (at most 70 m in the window).
+This builds `outputs/human/`: 1228 windows, 192 of them slow (at most 70 m in the window).
+The report still shows an older selection (783 windows).
 It needs the 12 baseline recordings of `scripts/benchmark.sh`.
 
 ```bash
 mkdir -p outputs/ngsim
 for road in us-101 i-80 lankershim peachtree; do
   curl --fail -G https://data.transportation.gov/resource/8ect-6jqj.csv \
-    --data-urlencode '$select=vehicle_id,frame_id,local_y,v_length,v_vel,lane_id,preceding,location' \
+    --data-urlencode '$select=vehicle_id,global_time,local_y,v_length,v_vel,lane_id,preceding,location' \
     --data-urlencode "\$where=location='$road'" \
-    --data-urlencode '$limit=4000000' \
+    --data-urlencode '$limit=5000000' \
     -o "outputs/ngsim/$road.csv"
 done
 python -m svs human-baseline outputs/benchmark/baseline/recordings/carla outputs/ngsim/*.csv
 ```
 
-- The limit cuts only `us-101` and `i-80` (to the first 4 million rows). The other two roads are complete.
-- Do not add `$order`: another row order selects other rows, so the numbers change.
-  The server does not promise this order. If you do not get 783 windows, this is the reason.
+The limit is above the size of every road (at most 4.8 million rows), so nothing is cut.
 
 Global options (before the command): `--host`, `--port`, `--town` override `.env`;
 `--set section.field=value` (repeatable) and `--config-file file.json` (repeatable) override any
