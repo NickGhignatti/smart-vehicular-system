@@ -55,8 +55,8 @@ The objectives of the project are:
 .ref {sec-results} shows how far each one was reached:
 
 - **Noise**: the fusion is clearly better than the camera at every distance. Against the radar it wins only between 1.5 and 3 m, ties between 3 and 5 m and loses beyond 5 m. That win comes only from the runs with a cut-in.
-- **False warnings**: the fusion has none, against 35 of the camera alone in the baseline setting. The radar alone has none either, so here the fusion does not beat it.
-- **Stop-and-go**: with no car cutting in, no run has a contact. With a cut-in, 15 of 30 runs have a contact (16 in total), because the cutting car is beside the ego and out of sight of the front sensors.
+- **False warnings**: the fusion has none, against 33 of the camera alone in the baseline setting. The radar alone has none either, so here the fusion does not beat it.
+- **Stop-and-go**: with no car cutting in, no run has a contact. With a cut-in, 13 of 30 runs have a contact, because the cutting car is beside the ego and out of sight of the front sensors.
 - **Occlusion**: not tested. No scenario hides the lead on purpose; only the traffic itself hides it sometimes.
 
 The deliverables are the CARLA code, the Kalman fusion module and this report with distance and TTC plots.
