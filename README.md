@@ -69,7 +69,6 @@ python -m svs human-baseline outputs/recordings/carla ngsim_i80.csv   # NGSIM dr
 
 The data set is [NGSIM vehicle trajectories](https://data.transportation.gov/d/8ect-6jqj) (public, no account).
 This builds `outputs/human/`: 1228 windows, 192 of them slow (at most 70 m in the window).
-The report still shows an older selection (783 windows).
 It needs the 12 baseline recordings of `scripts/benchmark.sh`.
 
 ```bash

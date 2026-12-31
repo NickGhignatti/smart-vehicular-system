@@ -15,7 +15,7 @@ The four scenarios (.ref {tab-scenarios}) differ in two things:
 - **speed of the queue**: slow (up to 7 km/h) or fast (up to 11 km/h);
 - **cut-in**: whether a car from the next lane squeezes in front of the ego.
 
-A run lasts 90 s at 20 Hz. The cut-in happens at a random time between 25 s and 40 s.
+A run lasts 90 s at 20 Hz. The cut-in is planned at a random time between 25 s and 40 s, then the car waits for a gap it fits in: in the baseline runs it starts to move in between 41 s and 68 s.
 Each scenario is run three times with different random seeds (start point, car models, stops of the first car).
 
 ### Sensor settings
@@ -94,10 +94,13 @@ The power at each instant is $ F v $. **Traction energy** adds it up while $ F $
 
 .include {../tables/estimation-by-range.qd}
 
-- The **radar** is accurate above 1.5 m (0.03 – 0.10 m).
-- The **camera** is much worse (0.16 – 0.77 m): from a single image, distance can only be guessed, and the guess gets worse with distance.
-- The **fusion** beats the radar between 1.5 and 3 m, matches it between 3 and 5 m, and is worse beyond 5 m (0.133 against 0.040 m).
-- Below 1.5 m there are few frames and the camera no longer sees the bottom of the car ahead, so no estimate is reliable.
+- The **radar** is accurate above 1.5 m (0.03 – 0.09 m).
+- The **camera** is much worse (0.14 – 0.74 m): from a single image, distance can only be guessed, and the guess gets worse with distance.
+- The **fusion** beats the radar between 1.5 and 3 m, matches it between 3 and 5 m, and is worse beyond 5 m (0.090 against 0.050 m).
+- Below 1.5 m there are few frames and all the errors are large (0.33 – 1.72 m).
+
+Most of the error up close comes from the six cut-in runs, when the car ahead changes. In the six jam runs the error stays small at every distance, also below 1.5 m: 0.02 – 0.04 m for the radar, 0.03 – 0.07 m for the fusion, 0.03 – 0.13 m for the camera.
+There the fusion never beats the radar: its advantage between 1.5 and 3 m comes only from the cut-in runs (0.040 against 0.121 m).
 
 The camera does not help the warnings either: the radar alone gives the same result as the fusion (.ref {tab-settings-estimation}).
 The camera alone gives many false warnings, the fusion none.
@@ -115,13 +118,14 @@ $ \sigma_{camera} = \sqrt{ \left( \frac{1}{\sigma_{ground}^2} + \frac{1}{\sigma_
 
 Here $ \sigma_{ground} $ and $ \sigma_{width} $ are the errors of the ground-plane and known-width methods. Both grow with the distance, because a far car covers few pixels.
 
-At first $ \sigma_{model} $ was 0.08 m, and the fusion was worse than the radar even between 3 and 5 m.
+At first $ \sigma_{model} $ was 0.08 m. With this value the fusion is worse than the radar even between 1.5 and 3 m (RMSE of 0.097 against 0.087 m).
 The reason: the filter assumes that the error changes at every frame, but the camera repeats almost the same error for many frames. So the filter trusted it too much.
 .ref {tab-floor} shows the effect of a larger $ \sigma_{model} $ on the 12 baseline recordings.
 
 .include {../tables/camera-error.qd}
 
-We chose 0.25 m using the same recordings that measure it, so we checked it on four new runs of 300 s.
+No value is the best at every distance, but 0.25 m is close to the best in all three columns.
+We chose it using the same recordings that measure it, so we checked it on four new runs of 300 s.
 .ref {tab-long-estimation} compares the fusion with the radar there: better up close, worse far away, as before.
 Making the camera error larger or smaller by a constant factor only moves the problem from one range to the other. Weights that depend on distance are a possible next step.
 
@@ -161,6 +165,7 @@ The scenario matters much more than the sensors (.ref {tab-scenarios-driving}, 1
 
 All 16 contacts happen in the cut-in scenarios, in 15 of their 30 runs. There the runner also had to brake for safety 256 times, against none in the jam scenarios.
 In the runs we checked, the cutting car hits the ego on the side, where our front camera and radar cannot see it. They see it only once it is in front.
+It happens when the ego moves off again: the lane ahead looks free for 6 – 7 m, but the other car is still beside it.
 So the limit is the sensor set, not the estimate, and this is why changing sensor settings does not help.
 
 Longer runs of 300 s ended without contacts (.ref {tab-long-driving}).
@@ -173,25 +178,25 @@ Runs of 600 s were discarded: the straight road ends after about 350 m, and in t
 We computed the same metrics on real drivers, using the NGSIM data set .cite {ngsim2016}: car positions recorded at 10 Hz on two freeways and two city streets.
 No human is simulated: these are real people following real cars.
 
-We took every 60 s window where a driver follows the same car in the same lane, stays below 30 km/h and stops at least once: 783 windows.
+We took every 60 s window where a driver follows the same car in the same lane, stays below 30 km/h and stops at least once: 1228 windows.
 The same code then computes the metrics for humans and for our system. Two limits apply:
 
-- NGSIM speeds are noisy. Smoothing over 0.5 s gives a human jerk of 3.2 m/s³, over 1.0 s only 1.5 m/s³. So here both sides use 1.0 s, and these jerk values cannot be compared with those of .ref {fig-driving}.
-- Our queue is slower than real traffic (1 – 3 km/h against about 7 km/h). So we also show the 146 slowest windows. Their energy is left out, because they cover too few metres to measure it well.
+- NGSIM speeds are noisy. Smoothing over 0.5 s gives a human jerk of 3.1 m/s³, over 1.0 s only 1.5 m/s³. So here both sides use 1.0 s, and these jerk values cannot be compared with those of .ref {fig-driving}.
+- Our queue is slower than real traffic (1 – 3 km/h against about 8 km/h). So we also show the 192 slowest windows. Their energy is left out, because they cover too few metres to measure it well.
 
 .ref {fig-human} compares the typical (median) value of three measures, and .ref {tab-human} lists all of them, with the range of the middle half of the values in brackets.
 
-!(90%)[Human drivers and our system](../figures/human-vs-system.png "Median of 783 human windows, of the 146 slowest ones and of our 12 baseline runs.") {#fig-human}
+!(90%)[Human drivers and our system](../figures/human-vs-system.png "Median of 1228 human windows, of the 192 slowest ones and of our 12 baseline runs.") {#fig-human}
 
 .include {../tables/human-vs-system.qd}
 
 Compared with human drivers, our system:
 
-- **brakes more gently**: 0.55 m/s² against 1.34 (1.50 in the slow windows). This difference is clear;
-- **is smoother**: jerk 0.80 m/s³ against 1.47. Against the slow windows (0.93) the difference is within the variation among humans;
-- **switches between pedals** 4.7 times per minute: less than all humans (8), more than the slow windows (3);
-- **keeps a shorter gap** than all humans (4.3 against 6.5 m), but about the same as in the slow windows (4.2 m);
-- **is less often in danger**: in the median run the TTC never goes below 2.5 s, and its minimum is 3.3 s against 1.6 s. The cut-in runs with a contact are included (down to 0.7 s).
+- **brakes more gently**: 0.56 m/s² against 1.37 (1.49 in the slow windows). This difference is clear;
+- **is smoother**: jerk 0.82 m/s³ against 1.52. Against the slow windows (0.95) the difference is within the variation among humans;
+- **switches between pedals** 4.7 times per minute: less than all humans (7), more than the slow windows (3);
+- **keeps a shorter gap** than all humans (4.2 against 6.2 m), but about the same as in the slow windows (3.9 m);
+- **is less often in danger**: in the median run the TTC never goes below 2.5 s, and its minimum is 3.3 s against 1.6 s. The cut-in runs are included: the lowest value is 0.7 s.
 
-It also uses 8% less traction energy (476 against 515 kJ/km). A study on production cars also found lower consumption with ACC at low speed .cite {moawad2024}, but the two numbers cannot be compared directly.
+It also uses 7% less traction energy (485 against 523 kJ/km), a difference within the variation among humans. A study on production cars also found lower consumption with ACC at low speed .cite {moawad2024}, but the two numbers cannot be compared directly.
 So our system drives more calmly than humans in a queue. This does not mean it is always safer: the human windows contain no cut-ins like the ones behind our 16 contacts.
