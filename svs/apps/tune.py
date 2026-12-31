@@ -32,6 +32,7 @@ from svs.pipeline import replay
 
 log = logging.getLogger(__name__)
 
+MODE = "fused"
 GRID = {
     "fusion.sigma_accel_mps2": [0.8, 1.5, 2.5, 4.0],
     "warning.ttc_on_s": [2.0, 2.5, 3.0],
@@ -59,11 +60,11 @@ def _score(m):
             + w["latency_s"] * max(0.0, latency) + w["gap_rmse_m"] * m["gap_rmse_m"])
 
 
-def _evaluate(cached, wcfg, mode):
+def _evaluate(cached, wcfg):
     rows = []
     for rec, results, s in cached:
         active = _warnings(results, s["ego_speed"], rec.meta.dt, wcfg)
-        rows.append({"mode": mode, "duration_s": rec.duration_s,
+        rows.append({"mode": MODE, "duration_s": rec.duration_s,
                      **estimate_metrics(s["est_gap"], s["est_rate"], s["gt_gap"], s["gt_rate"]),
                      **warning_metrics(active, s["gt_ttc"], s["t"], wcfg)})
     (summary,) = summarize(rows)
@@ -74,7 +75,7 @@ def _evaluate(cached, wcfg, mode):
     return out
 
 
-def run(cfg, paths, out_dir, quick=False, mode="fused"):
+def run(cfg, paths, out_dir, quick=False):
     out_dir.mkdir(parents=True, exist_ok=True)
     grid = QUICK_GRID if quick else GRID
     recordings = [Recording.load(p) for p in paths]
@@ -82,7 +83,7 @@ def run(cfg, paths, out_dir, quick=False, mode="fused"):
     warning_combos = list(itertools.product(grid["warning.ttc_on_s"], grid["ttc_hysteresis_s"], grid["warning.on_frames"]))
     current = (cfg.fusion.sigma_accel_mps2, cfg.warning.ttc_on_s,
                round(cfg.warning.ttc_off_s - cfg.warning.ttc_on_s, 6), cfg.warning.on_frames)
-    log.info("Tuning %s on %d recordings: %d x %d combinations", mode, len(recordings), len(sigma_values),
+    log.info("Tuning %s on %d recordings: %d x %d combinations", MODE, len(recordings), len(sigma_values),
              len(warning_combos))
 
     rows = []
@@ -90,14 +91,14 @@ def run(cfg, paths, out_dir, quick=False, mode="fused"):
         cfg_s = with_overrides(cfg, {"fusion.sigma_accel_mps2": sigma})
         cached = []
         for rec in recordings:
-            results = replay(rec, cfg_s, mode)
+            results = replay(rec, cfg_s, MODE)
             cached.append((rec, results, series(rec, results)))
         combos = warning_combos + ([current[1:]] if sigma == current[0] else [])
         for on, hysteresis, frames in dict.fromkeys(combos):
             wcfg = dataclasses.replace(cfg.warning, ttc_on_s=on, ttc_off_s=on + hysteresis, on_frames=frames)
             row = {"fusion.sigma_accel_mps2": sigma, "warning.ttc_on_s": on, "warning.ttc_off_s": round(on + hysteresis, 3),
                    "warning.on_frames": frames, "is_current": (sigma, on, round(hysteresis, 6), frames) == current}
-            row.update(_evaluate(cached, wcfg, mode))
+            row.update(_evaluate(cached, wcfg))
             rows.append(row)
         log.info("sigma_accel %.2f done (best so far %.3f)", sigma, min(r["score"] for r in rows))
 
@@ -107,7 +108,7 @@ def run(cfg, paths, out_dir, quick=False, mode="fused"):
     keys = ("fusion.sigma_accel_mps2", "warning.ttc_on_s", "warning.ttc_off_s", "warning.on_frames")
     best_overrides = {k: best[k] for k in keys}
     (out_dir / "best.json").write_text(json.dumps(
-        {**best_overrides, "_mode": mode, "_score": round(best["score"], 4), "_recordings": [p.name for p in paths],
+        {**best_overrides, "_mode": MODE, "_score": round(best["score"], 4), "_recordings": [p.name for p in paths],
          "_note": "From `python -m svs tune`. Verify on separate TEST recordings with evaluate --config-file."},
         indent=2), encoding="utf-8")
 
@@ -118,7 +119,7 @@ def run(cfg, paths, out_dir, quick=False, mode="fused"):
     for r in shown:
         cells = [f"{r[c]:.3f}" if isinstance(r[c], float) else str(r[c]) for c in columns]
         lines.append("| " + " | ".join(cells) + " |" + (" <- current config" if r["is_current"] else ""))
-    md = "\n".join([f"# Tuning ({mode})", "", f"Recordings: {', '.join(p.stem for p in paths)}", "",
+    md = "\n".join([f"# Tuning ({MODE})", "", f"Recordings: {', '.join(p.stem for p in paths)}", "",
                     f"Score weights: {COST_WEIGHTS}", "", *lines, "",
                     f"Best overrides (best.json): {best_overrides}"])
     (out_dir / "tuning.md").write_text(md, encoding="utf-8")

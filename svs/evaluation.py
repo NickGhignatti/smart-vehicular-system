@@ -135,22 +135,19 @@ def series(recording, results):
         "ego_speed": np.array([f.ego_speed_mps for f in recording]),
         "camera_gap": arr(lambda r: r.camera_gap.gap_m if r.camera_gap else np.nan),
         "radar_gap": arr(lambda r: r.radar_gap.gap_m if r.radar_gap else np.nan),
-        "radar_rate": arr(lambda r: r.radar_gap.rate_mps if r.radar_gap else np.nan),
         "est_gap": confirmed(lambda e: e.gap_m),
         "est_rate": confirmed(lambda e: e.gap_rate_mps),
-        "est_sigma_gap": confirmed(lambda e: e.sigma_gap_m),
         "ttc": arr(lambda r: r.warning.ttc_s),
         "warning": np.array([r.warning.active for r in results], dtype=bool),
-        "radar_only": np.array([r.estimate.radar_only for r in results], dtype=bool),
         "contact": contact_mask(recording),
     }
 
 
-def evaluate_recording(recording, cfg, modes=MODES, seed=None):
+def evaluate_recording(recording, cfg, modes=MODES):
     """Replay `recording` in every mode. Returns (rows, series_by_mode)."""
     rows, all_series = [], {}
     for mode in modes:
-        s = series(recording, replay(recording, cfg, mode, seed))
+        s = series(recording, replay(recording, cfg, mode))
         all_series[mode] = s
         row = {"recording": f"{recording.meta.scenario}_{recording.meta.seed}",
                "scenario": recording.meta.scenario, "source": recording.meta.source, "mode": mode,
