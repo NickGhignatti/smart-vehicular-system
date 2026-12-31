@@ -2,8 +2,8 @@
 
 World: a straight road along +x with two same-direction lanes (lane -1 at y=0, lane -2 at
 y=+3.5). Vehicles are kinematic bicycles driven by throttle/brake/steer. Sensors produce data
-on every tick: an RGB image (blank), an instance-segmentation image with every vehicle painted
-as its box, radar detections on the rear of every vehicle ahead, and collision events. Real carla value types
+on every tick, or every sensor_tick seconds when it is set: an RGB image (blank), an
+instance-segmentation image with every vehicle painted as its box, radar detections on the rear of every vehicle ahead, and collision events. Real carla value types
 (Location, Transform, Vector3D, ...) are used, so the code under test runs unchanged.
 
 Usage: monkeypatch.setattr(carla, "Client", FakeClient)
@@ -161,6 +161,7 @@ class FakeSensor(FakeActor):
         super().__init__(world, bp, transform, parent)
         self.attrs = {k: a.value for k, a in bp.attrs.items()}
         self.callback = None
+        self.next_reading_s = 0.0
 
     def listen(self, callback):
         self.callback = callback
@@ -174,8 +175,9 @@ class FakeSensor(FakeActor):
                                self.local.rotation)
 
     def emit(self, frame, timestamp):
-        if self.callback is None:
+        if self.callback is None or timestamp < self.next_reading_s:
             return
+        self.next_reading_s = timestamp + float(self.attrs["sensor_tick"]) - 1e-6      # float rounding
         if self.type_id == "sensor.other.collision":
             me = self.parent
             for car in self._others():
