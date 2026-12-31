@@ -47,3 +47,23 @@ def test_lateral_follows_the_ego_heading():
     truth = lead_truth(ego, lead)
     assert truth.lateral_m == pytest.approx(1.5, abs=1e-7)
     assert truth.gap_m == pytest.approx(16.0, abs=1e-7)
+
+
+def test_the_size_of_a_car_is_read_from_the_server_once():
+    reads = []
+
+    class RemoteCar(SimpleNamespace):
+        @property
+        def bounding_box(self):
+            reads.append(self)
+            return SimpleNamespace(extent=SimpleNamespace(x=2.0))
+
+    def remote_car(x):
+        actor = vars(make_actor((x, 0, 0), forward=(1, 0, 0), right=(0, 1, 0)))
+        del actor["bounding_box"]
+        return RemoteCar(**actor)
+
+    ego, lead = remote_car(0), remote_car(20)
+    gaps = [lead_truth(ego, lead).gap_m for _ in range(3)]
+    assert gaps == [16.0, 16.0, 16.0]
+    assert len(reads) == 2      # one per car
