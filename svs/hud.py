@@ -37,7 +37,7 @@ def _text(img, text, org, scale=0.5, color=WHITE, thickness=1):
     cv2.putText(img, text, org, FONT, scale, color, thickness, cv2.LINE_AA)
 
 
-def draw_warning_hud(img, step, mode, warning_cfg, truth=None):
+def draw_warning_hud(img, step, mode, warning_cfg, truth=None, person_drives=False):
     """Draw on `img` in place and return it. step: svs.pipeline.StepResult."""
     h, w = img.shape[:2]
     est = step.estimate
@@ -64,7 +64,8 @@ def draw_warning_hud(img, step, mode, warning_cfg, truth=None):
         (f"TTC      {fmt(step.warning.ttc_s, '5.1f', ' s')}", WHITE),
         (f"headway  {fmt(step.warning.headway_s, '5.1f', ' s')}", WHITE),
     ]
-    lines.append((f"ACC {step.command.reason:9s} {step.command.accel_mps2:+.1f} m/s2", WHITE))
+    lines.append(("MANUAL   warnings only", AMBER) if person_drives
+                 else (f"ACC {step.command.reason:9s} {step.command.accel_mps2:+.1f} m/s2", WHITE))
     for i, (text, color) in enumerate(lines):
         _text(img, text, (16, 28 + 20 * i), 0.45, color)
 

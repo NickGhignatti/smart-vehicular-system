@@ -65,6 +65,8 @@ def build_parser():
     run.add_argument("--no-display", action="store_true", help="no OpenCV window (headless)")
     run.add_argument("--video", action="store_true", help="also save the HUD video (demo deliverable)")
     run.add_argument("--metrics", action="store_true", help="print and save comfort / safety / energy metrics")
+    run.add_argument("--wheel", action="store_true",
+                     help="a person can take over with a steering wheel (needs requirements-wheel.txt)")
 
     evaluate = sub.add_parser("evaluate", help="metrics + figures for recordings, all modes")
     evaluate.add_argument("recordings", nargs="+", help=".npz files, directories or globs")
@@ -127,7 +129,7 @@ def main(argv=None):
                              seconds=args.seconds, mode=args.mode,
                              detector_name=args.detector, weather=args.weather,
                              display=not args.no_display, video=args.video,
-                             metrics=args.metrics)
+                             metrics=args.metrics, wheel=args.wheel)
         elif args.command == "evaluate":
             from svs.apps import evaluate
             evaluate.run(cfg, _recordings(args.recordings), args.out or out / "report", args.modes,

@@ -13,6 +13,7 @@ import pytest
 
 from svs.config import load_config
 from svs.data.recording import Recording
+from svs.sim.steering_wheel import DriverInput
 from tests import fake_carla
 from tests.synthetic import following_recording
 
@@ -65,6 +66,59 @@ def test_a_run_spawns_only_the_cameras_it_uses(cfg, monkeypatch, detector, video
     path = run_scenario.run(cfg, seed=3, seconds=1.0, detector_name=detector, display=False, video=video)
     assert [i for i in spawned if "camera" in i] == [f"sensor.camera.{name}" for name in cameras]
     assert Recording.load(path).meta.camera_mount_height_m == pytest.approx(1.4)
+
+
+class ScriptedWheel:
+    """The ACC drives for the first second, then the person does for as long as `person` says."""
+
+    def __init__(self, person, first=20, last=10 ** 9):
+        self.person, self.frames, self.first, self.last = person, itertools.count(), first, last
+
+    def read(self):
+        return self.person if self.first <= next(self.frames) < self.last else None
+
+
+def run_with_wheel(cfg, monkeypatch, wheel, **kwargs):
+    from svs.apps import run_scenario
+    monkeypatch.setattr(run_scenario, "open_steering_wheel", lambda cfg: wheel)
+    monkeypatch.setattr(run_scenario.time, "sleep", lambda seconds: None)
+    return Recording.load(run_scenario.run(cfg, seed=3, display=False, wheel=True, **kwargs))
+
+
+def test_the_person_at_the_wheel_replaces_the_acc_and_still_gets_warned(cfg, monkeypatch):
+    from svs.pipeline import replay
+    wheel = ScriptedWheel(DriverInput(throttle=0.8, brake=0.0, steer=0.0))
+    rec = run_with_wheel(cfg, monkeypatch, wheel, scenario="fast_jam", seconds=4.0)
+    assert [f.throttle for f in rec][20:] == [0.8] * 60          # also after hitting the car ahead
+    assert not any(f.safety_brake for f in rec)
+    assert any(f.collision for f in rec)
+    assert any(step.warning.active for step in replay(rec, cfg, "fused"))
+    assert "driver=wheel" in rec.meta.notes
+
+
+def test_the_truth_follows_the_person_into_the_next_lane(cfg, monkeypatch):
+    lanes = []
+    from svs.apps import run_scenario
+    drive = run_scenario.drive_ego
+
+    def spy(ego_lane, *args):
+        drive(ego_lane, *args)
+        lanes.append((ego_lane.lane_id, fake_carla.FakeMap().get_waypoint(ego_lane.vehicle.get_location()).lane_id))
+
+    monkeypatch.setattr(run_scenario, "drive_ego", spy)
+    run_with_wheel(cfg, monkeypatch, ScriptedWheel(DriverInput(0.8, 0.0, 0.15)), scenario="fast_jam", seconds=5.0)
+    assert lanes[-1][1] == -2                    # it did change lane
+    assert all(kept == actual for kept, actual in lanes)
+
+
+def test_with_a_wheel_the_run_does_not_go_faster_than_real_time(cfg, monkeypatch):
+    from svs.apps import run_scenario
+    clock = [0.0]
+    monkeypatch.setattr(run_scenario, "open_steering_wheel", lambda cfg: ScriptedWheel(None))
+    monkeypatch.setattr(run_scenario.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(run_scenario.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    run_scenario.run(cfg, seed=3, seconds=2.0, display=False, wheel=True)
+    assert clock[0] == pytest.approx(2.0)
 
 
 def test_q_in_the_window_stops_the_run_and_keeps_the_recording(cfg, monkeypatch):

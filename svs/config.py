@@ -237,6 +237,17 @@ class ControlConfig:
 
 
 @dataclass(frozen=True)
+class WheelConfig:
+    # Axis and button numbers of a Logitech G29. TUNE: they change with the wheel model and the system.
+    steer_axis: int = 0
+    throttle_axis: int = 2
+    brake_axis: int = 3
+    auto_button: int = 0               # gives the car back to the ACC
+    takeover_pedal: float = 0.1        # pressed more than this (0..1): the person drives
+    takeover_steer: float = 0.05       # same, for the wheel turned away from where it was (-1..1)
+
+
+@dataclass(frozen=True)
 class AppConfig:
     carla: CarlaConfig = field(default_factory=CarlaConfig)
     camera: CameraConfig = field(default_factory=CameraConfig)
@@ -247,6 +258,7 @@ class AppConfig:
     fusion: FusionConfig = field(default_factory=FusionConfig)
     warning: WarningConfig = field(default_factory=WarningConfig)
     control: ControlConfig = field(default_factory=ControlConfig)
+    wheel: WheelConfig = field(default_factory=WheelConfig)
     seed: int = _env("SEED", 42, int)
     output_dir: Path = PROJECT_ROOT / _env("OUTPUT_DIR", "outputs")
     log_level: str = _env("LOG_LEVEL", "INFO")
