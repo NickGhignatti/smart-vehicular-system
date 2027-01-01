@@ -1,76 +1,186 @@
-## Goal
+# Lead-vehicle fusion for stop-and-go traffic
 
-Build a small sensor-fusion project that tracks the lead vehicle smoothly in stop-and-go traffic and triggers a stable warning or a gentle slow-down action.
+In a traffic queue the car ahead keeps stopping and moving again. This project tracks that car with a
+**camera** and a **radar**, and then warns the driver or slows down gently. It runs in the
+[CARLA](https://carla.org) simulator and was built for the *Smart Vehicular Systems* course.
 
-### Tools
-- CARLA front RGB camera, radar and ego-vehicle speed.
-- A simple constant-velocity Kalman filter to fuse distance, relative speed and object persistence over time
-- A warning widget or a basic longitudinal controller
+![The live window: lead vehicle, gap, time-to-collision](docs/img/example_hud.png)
 
-### Implementation
-Implemented and tested offline.
+- **Goal:** know the **gap** to the car ahead and how fast it shrinks, with less noise and fewer false warnings
+  than one sensor alone.
+- **How:** a Kalman filter, which mixes a prediction with new measurements and trusts each one by its expected error.
+- **Output:** a collision warning based on **time-to-collision** (TTC = gap / closing speed), and a controller (**ACC**)
+  that drives the car in the queue.
 
-- [x] Detect the lead vehicle in the camera image and extract radar range/range-rate for the same target.
-- [x] Associate the two measurements and fuse them with a Kalman filter to obtain a smoother estimate of gap and closing speed.
-- [x] Compute a simple time-to-collision indicator and use it to warn the driver or reduce speed.
-- [x] Compare camera-only, radar-only, and fused behavior in stop-and-go traffic (`evaluate` on CARLA recordings).
+More: [report](https://nickghignatti.github.io/smart-vehicular-system/) (numbers, figures, references) ·
+[how it works](docs/HOW_IT_WORKS.md) (short map of the code).
 
-## Validation and Deliverables
-- Show that the fused estimate is less noisy and produces fewer false warnings than the single-sensor baselines. The report ([`report/`](report/)) shows this against the camera. Against the radar, the fusion is less noisy only between 1.5 and 3 m, and false warnings are equal (none).
-- Deliverables:
-    - [x] CARLA code
-    - [x] Kalman-fusion module
-    - [x] Report with distance/TTC plots (text in `report/`, built by CI)
-    - [ ] Demo video (`run --video`)
+## Quick start
 
-## Setup
+You need **Python 3.10 – 3.12** and **CARLA 0.9.16** with the map **Town06**. Town06 is not in the standard CARLA
+package: it is in `AdditionalMaps_0.9.16`, on the
+[release page](https://github.com/carla-simulator/carla/releases/tag/0.9.16).
 
-The CARLA Python client must match the server version exactly. The repo pins **0.9.16** (Python 3.10–3.12); for a 0.9.15 server (lab PCs) pin `carla==0.9.15` (Python 3.10 only). The code needs Python 3.10 or newer.
-With [uv](https://docs.astral.sh/uv/):
+1. Install the project:
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate          # Windows: .venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
+
+2. Start CARLA: `./CarlaUE4.sh` (Windows: `CarlaUE4.exe`).
+
+3. In another terminal, with the same environment active, run a scenario:
+
+   ```bash
+   python -m svs --town Town06 run --scenario slow_jam
+   ```
+
+A window shows the camera, the gap, the TTC and what the ACC is doing. `q` quits. The run is saved in
+`outputs/recordings/carla/`, or in its `partial/` subfolder when it is stopped early.
+
+No simulator at hand? The tests need none: `python -m pytest`.
+
+## Drive it yourself
+
+With a steering wheel connected to the computer that runs this project:
 
 ```bash
-uv venv --python 3.10 .venv
-uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # Linux/macOS: .venv/bin/python
-cp .env.example .env    # then set CARLA_HOST / CARLA_PORT of the remote simulator
+pip install -r requirements-wheel.txt
+python -m svs --town Town06 run --scenario fast_jam --wheel
 ```
 
-Short map of the system: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). Full description: the report in [`report/`](report/).
+| Who drives | When | What the system does |
+|---|---|---|
+| ACC | from the start, and again after the auto button (pedals released) | drives, brakes and warns |
+| You | as soon as you touch a pedal or turn the wheel | only warns: it never brakes for you |
 
-## Usage
+Axes and buttons are those of a Logitech G29. For another wheel, `python -m pygame.examples.joystick` shows the
+numbers of yours. Then set them, for example:
 
-Activate the venv (`.venv\Scripts\activate` on Windows, `source .venv/bin/activate` elsewhere), then
-`python -m svs <command>` (`python -m svs <command> --help` for options).
+```bash
+python -m svs --town Town06 --set wheel.brake_axis=1 --set wheel.auto_button=5 run --wheel
+```
+
+The run never goes faster than real time, but a slow computer can make it slower: see [Troubleshooting](#troubleshooting).
+
+## Scenarios
+
+All four are a stop-and-go queue on a road with several lanes.
+
+| Scenario | Gap between stopped cars | What happens |
+|---|---|---|
+| `slow_jam` | 1 – 2 m | the queue creeps at walking pace |
+| `slow_cut_in` | 1 – 2 m | the same, and a car from the next lane squeezes in front of us |
+| `fast_jam` | 3 – 5 m | longer moves, up to about 11 km/h |
+| `fast_cut_in` | 3 – 5 m | the same, and a car changes lane into our gap |
+
+The same `--seed` gives the same traffic plan.
+
+## Commands
+
+`python -m svs <command>`; add `--help` for all the options.
 
 | Command | Simulator? | What it does |
 |---|---|---|
-| `run` | yes | a scenario with the whole pipeline live (the ACC drives, HUD warning widget); saves a recording |
-| `evaluate` | no | replays recordings in every mode: metrics table + report figures in `outputs/report/`; `driving.csv` with comfort / safety / energy |
-| `calibrate` | no | sensor bias / noise from recordings -> `calibration.json` |
-| `tune` | no | grid search of filter / warning parameters -> `best.json` |
-| `human-baseline` | no | scores real drivers (NGSIM csv) and our recordings with the same metrics -> csv in `outputs/human/` |
-
-Examples:
+| `run` | yes | drives one scenario live and saves a recording |
+| `evaluate` | no | replays recordings with every sensor mode: tables and figures in `outputs/report/` |
+| `calibrate` | no | measures sensor bias and noise, writes `calibration.json` |
+| `tune` | no | searches filter and warning parameters, writes `best.json` |
+| `human-baseline` | no | compares our runs with real drivers (NGSIM data), csv in `outputs/human/` |
 
 ```bash
-python -m svs run --scenario slow_jam --seed 1
-python -m svs run --scenario slow_jam --seed 1 --metrics            # + comfort / safety / energy of the drive
-bash scripts/benchmark.sh                                           # all sensor settings, scenarios, seeds
-OUT=outputs/long SECONDS_PER_RUN=300 SEEDS=1 NAMES=baseline bash scripts/benchmark.sh   # long runs of the report
-python -m svs run --scenario fast_cut_in --seed 2 --mode camera --video
-python -m svs -v run --scenario slow_cut_in --seed 1 --no-display   # -v: position of the car cutting in
-python -m svs run --scenario fast_jam --wheel                       # touch wheel or pedals to drive, button to go back to the ACC
-python -m svs evaluate outputs/recordings/carla                     # all recordings in a folder
-python -m svs --set fusion.sigma_accel_mps2=2.5 evaluate "outputs/recordings/carla/slow_jam_*.npz"
-python -m svs calibrate "outputs/recordings/carla/fast_jam_*.npz"
-python -m svs --config-file outputs/calibration/calibration.json evaluate outputs/recordings/carla
-python -m svs human-baseline outputs/recordings/carla ngsim_i80.csv   # NGSIM drivers vs our runs
+python -m svs run --scenario fast_cut_in --seed 2 --video       # also save the window as a video
+python -m svs run --scenario slow_jam --mode camera             # drive with the camera only
+python -m svs run --scenario slow_jam --weather HardRainNoon    # any carla.WeatherParameters preset
+python -m svs run --scenario slow_jam --no-display --metrics    # no window; comfort, safety and energy of the drive
+python -m svs evaluate outputs/recordings/carla                 # score all the recordings in a folder
 ```
 
-### Human driver data (NGSIM)
+## Configuration
 
-The data set is [NGSIM vehicle trajectories](https://data.transportation.gov/d/8ect-6jqj) (public, no account).
-This builds `outputs/human/`: 1228 windows, 192 of them slow (at most 70 m in the window).
-It needs the 12 baseline recordings of `scripts/benchmark.sh`.
+- **This computer** (server address, map, output folder): copy `.env.example` to `.env`. Without it, the server is
+  `localhost:2000`. Set `CARLA_TOWN=Town06` there to leave out `--town`.
+- **The experiment** (sensors, filter, warning, controller): the defaults are in [`svs/config.py`](svs/config.py).
+  Change them from the command line, **before** the command:
+
+  ```bash
+  python -m svs --set warning.ttc_on_s=3.0 run
+  python -m svs --config-file outputs/calibration/calibration.json evaluate outputs/recordings/carla
+  ```
+
+Values shared by the team go in [`config/`](config/README.md).
+
+## How it works
+
+Every frame (20 per simulated second) goes through the same steps, live and in replay:
+
+```mermaid
+flowchart LR
+    CAM[camera] --> CG[gap ± error]
+    RAD[radar] --> RG[gap and speed ± error]
+    CG --> KF[Kalman filter]
+    RG --> KF
+    KF --> W[TTC warning]
+    KF --> ACC[ACC]
+    ACC --> CAR[our car]
+    YOU[person at the wheel] -. takes over .-> CAR
+```
+
+- **Why two sensors:** the camera knows what a car is but guesses the distance. The radar measures distance and speed
+  well but can take a manhole cover for a car.
+- **Why recordings:** one drive can be replayed with camera only, radar only and both. All of them get exactly the
+  same measurements, so the comparison is fair.
+
+## Results
+
+Baseline setting, 12 runs of 90 s:
+
+| | Radar | Camera | Fusion |
+|---|---|---|---|
+| Gap error (RMSE) | 0.28 m | 0.59 m | **0.24 m** |
+| False warnings | 0 | 33 | 0 |
+
+- The fusion is clearly better than the camera. Against the radar it has less noise only between 1.5 and 3 m, and the
+  false warnings are equal.
+- Over all the sensor settings (60 runs), the 30 runs without a cut-in had no contact. **13 of the 30 cut-in runs had
+  one**: the other car touches our side, where the front sensors cannot see it.
+
+## Limits
+
+- It is made for queues. Higher speeds are not validated.
+- There are only front sensors, so a car beside us is invisible, and a cut-in has no warning of its own.
+- It follows one car at a time.
+- After a contact, the ACC keeps the car stopped until the end of the run.
+- `--wheel` is tested with a fake wheel and a fake simulator, not yet with real ones.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `Is the simulator running and reachable` | Start CARLA and wait for its window. Check `CARLA_HOST` and `CARLA_PORT` in `.env`. |
+| `Client/server version mismatch` | The Python package must match the server. For a 0.9.15 server use Python 3.10 and `carla==0.9.15` in `requirements.txt`. |
+| `No straight lane of ... found on this map` | Use `--town Town06`. |
+| The simulation runs in slow motion | In the log, `t=` should grow by 1 every second. If it is slower: `--set camera.width=320 --set camera.height=180`. |
+| `No steering wheel found` | Connect it to the computer that runs `python -m svs`, not to the CARLA server. |
+
+## Reproduce the report
+
+<details>
+<summary>Sensor study, human driver data, PDF</summary>
+
+**Sensor study.** Every sensor setting, scenario and seed. Finished runs are skipped, so it can be restarted.
+
+```bash
+bash scripts/benchmark.sh
+OUT=outputs/long SECONDS_PER_RUN=300 SEEDS=1 NAMES=baseline bash scripts/benchmark.sh   # the long runs
+```
+
+**Human drivers.** The data set is [NGSIM vehicle trajectories](https://data.transportation.gov/d/8ect-6jqj) (public,
+no account). It gives 1228 windows, 192 of them slow (at most 70 m in the window). The comparison needs the 12
+baseline recordings of the sensor study. The download limit is above the size of every road (at most 4.8 million
+rows), so nothing is cut.
 
 ```bash
 mkdir -p outputs/ngsim
@@ -84,69 +194,38 @@ done
 python -m svs human-baseline outputs/benchmark/baseline/recordings/carla outputs/ngsim/*.csv
 ```
 
-The limit is above the size of every road (at most 4.8 million rows), so nothing is cut.
-
-Global options (before the command): `--host`, `--port`, `--town` override `.env`;
-`--set section.field=value` (repeatable) and `--config-file file.json` (repeatable) override any
-config value without editing code.
-Scenarios, all a stop-and-go queue on a multi-lane road: `slow_jam`, `slow_cut_in` (1-2 m gaps),
-`fast_jam`, `fast_cut_in` (3-5 m gaps). Weather: `--weather HardRainNoon` (any
-`carla.WeatherParameters` preset). The display window is on by default; `q` quits.
-
-A run cut short (Ctrl+C, `q`, a server crash) is saved in `recordings/carla/partial/`: `evaluate` on
-the folder and `benchmark.sh` ignore it.
-
-Every simulator run uses synchronous mode (`FIXED_DELTA_SECONDS`, default 0.05 s), reads sensor
-data matched to the simulation frame, and on exit destroys its actors and restores the server
-settings, so a crashed run does not leave a shared simulator frozen.
-
-## Pipeline
-
-How it works per frame (`svs/pipeline.py`, identical live and in replay):
-
-```
-clean camera boxes --noise/misses--> lead selection --> monocular gap + sigma ---+
-                                                                                 +--> Kalman filter (camera | radar | fused)
-radar points --degradation--> corridor + nearest cluster --> range, range-rate --+         |
-                                                                                    TTC -> stable warning (HUD)
-                                                                                    gap -> ACC gentle slow-down
-```
-
-## Tests
-
-Everything except the real simulator is tested offline: perception math on synthetic scenes,
-the Kalman filter (accuracy and statistical consistency), tracker life cycle, warning logic,
-controller in closed loop, metrics, and the `run` command against a small fake CARLA
-(`tests/fake_carla.py`).
+**PDF.** CI builds it from [`report/`](report/). With [Quarkdown](https://quarkdown.com) installed:
 
 ```bash
-python -m pytest
+quarkdown c report/main.qd --strict --pdf -o build/pdf --out-name report
+```
+
+</details>
+
+## Development
+
+```bash
+python -m pytest                          # no simulator needed: tests/fake_carla.py stands in for it
 python -m pyflakes svs tests scripts
 ```
 
-## Layout
-
 ```
 svs/
-  __main__.py          CLI entrypoint (python -m svs ...)
-  config.py            .env values (machine) + parameters (code); tunables marked TUNE:
-  pipeline.py          per-frame chain shared by live runs and replays
-  scenarios.py         the queue scenarios and the IDM driver of the traffic cars
-  evaluation.py        metrics: accuracy, noise, false / missed warnings, latency
-  driving_metrics.py   comfort, safety and energy of a drive
-  calibration.py       robust statistics for sensor calibration
-  plots.py, hud.py     report figures, live warning widget
-  sim/                 CARLA plumbing: session, spawning, sensors, traffic, ground truth
-  perception/          camera (geometry, detector, lead selection, tracker, cut-in watch), radar (+ noise model)
-  fusion/              measurements (common frame), Kalman filter, lead tracker (3 modes + raw baselines)
-  decision/            TTC, headway, forward-collision warning
-  control/             ACC gap controller, speed controller for the traffic cars
-  data/                recording format (.npz)
-  apps/                one module per CLI command
-config/                shared JSON config overrides (see its README)
-docs/                  HOW_IT_WORKS.md: short map of the system
-report/                Quarkdown report and its figures
-scripts/               benchmark script, report figures
-tests/                 offline tests (pytest), fake CARLA; folders mirror svs/
-outputs/               recordings, figures, videos (git-ignored)
+  apps/          one module per command
+  pipeline.py    the steps of one frame, shared by live runs and replays
+  perception/    camera and radar: find the car ahead and measure it
+  fusion/        Kalman filter and tracking
+  decision/      time-to-collision and warning
+  control/       ACC
+  sim/           everything that talks to CARLA, and the steering wheel
+  data/          recording format (.npz)
+docs/  report/  scripts/  config/  tests/
 ```
+
+On exit every run removes its cars and restores the server settings, so a shared simulator is not left frozen.
+
+To do: demo video (`run --video`).
+
+## License
+
+[GPL-3.0](LICENSE)
