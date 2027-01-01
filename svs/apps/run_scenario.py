@@ -3,7 +3,8 @@
 Every frame: sensors -> clean boxes + radar points -> FrameData (saved) -> Pipeline.step
 -> HUD widget. Vehicles:
 - lead: follows the scenario speed profile (svs.scenarios), lane keeping;
-- ego: the GapController drives using the --mode estimate (closed loop);
+- ego: the GapController drives using the --mode estimate (closed loop); with --wheel a person can take
+  over (svs.sim.steering_wheel), and then the system only warns;
 - the rest of the queue, and in the cut-in scenarios one adjacent car that changes into our lane.
 A safety brake applies full brake when the ground-truth gap is below 1 m; it is logged and counted
 (the cut-in scenarios trigger it). A collision sensor on the ego records real contacts.
@@ -38,6 +39,7 @@ from svs.sim.ground_truth import nearest_lead_truth, speed_mps
 from svs.sim.sensors import SensorSync, image_to_bgr, image_to_bgra, radar_to_array, spawn_camera, spawn_radar
 from svs.sim.session import CarlaSession
 from svs.sim.spawn import actor_name, follow_spectator
+from svs.sim.steering_wheel import open_steering_wheel
 from svs.sim.traffic import LaneKeeper, angle_diff_deg, lane_route
 from svs.sim.traffic_queue import TrafficQueue
 
@@ -57,7 +59,7 @@ def _weather(name):
 
 
 def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
-        detector_name=None, weather="ClearNoon", display=True, video=False, metrics=False):
+        detector_name=None, weather="ClearNoon", display=True, video=False, metrics=False, wheel=False):
     """Drive one scenario and return the path of its recording (saved also on Ctrl+C or an error)."""
     if detector_name:
         cfg = dataclasses.replace(
@@ -67,30 +69,37 @@ def run(cfg, scenario="slow_jam", seed=42, seconds=90.0, mode="fused",
     plan = make_scenario(scenario, seed, seconds, dt)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     out = cfg.output_dir / "recordings" / "carla" / f"{scenario}_{seed}_{stamp}.npz"
+    steering_wheel = open_steering_wheel(cfg.wheel) if wheel else None
+    driver = "wheel" if wheel else "acc"
 
     with CarlaSession(cfg.carla) as sim:
         sim.world.set_weather(_weather(weather))
         traffic = TrafficQueue(sim, plan, seed)
         ego_lane = LaneKeeper(sim.world.get_map(), traffic.ego)
         sensors = EgoSensors(sim, cfg, ego_lane, traffic.vehicles, needs_picture=display or video)
-        meta = _recording_meta(sim, cfg, plan, sensors, notes=f"weather={weather} mode={mode}")
+        meta = _recording_meta(sim, cfg, plan, sensors, notes=f"weather={weather} mode={mode} driver={driver}")
         traffic.prepare_cut_in(meta)
         recording = Recording(meta)
         pipeline = Pipeline(cfg, meta, mode, seed=seed)
         view = HudView(cfg, mode, has_window=display, video_path=out.with_suffix(".mp4") if video else None)
         try:
+            frame_end_s = time.monotonic() + dt
             for step, lead_speed_mps in enumerate(plan.lead_speed):
                 t = step * dt
                 frame_data, image = sensors.read(sim.tick(), t)
                 recording.append(frame_data)
                 result = pipeline.step(frame_data, dt)
                 traffic.step(t, dt, frame_data.truth, float(lead_speed_mps))
-                drive_ego(ego_lane, result.command, frame_data, sensors.collisions.has_crashed)
+                person = steering_wheel.read() if steering_wheel else None
+                drive_ego(ego_lane, result.command, frame_data, sensors.collisions.has_crashed, person)
                 follow_spectator(sim.spectator, traffic.ego.get_transform())
                 if step % log_every_frames == 0:
                     _log_status(t, frame_data, result, mode)
-                if not view.show(image, result, frame_data.truth):
+                if not view.show(image, result, frame_data.truth, person is not None):
                     break
+                if steering_wheel:       # a person cannot drive faster than real time
+                    time.sleep(max(0.0, frame_end_s - time.monotonic()))
+                    frame_end_s = max(frame_end_s, time.monotonic()) + dt
         except KeyboardInterrupt:
             log.info("Interrupted")
         finally:
@@ -222,12 +231,12 @@ class HudView:
             self._writer = open_video_writer(video_path, 1.0 / cfg.carla.fixed_delta_seconds,
                                              cfg.camera.width, cfg.camera.height)
 
-    def show(self, image, result, truth):
+    def show(self, image, result, truth, person_drives=False):
         """Draw one frame; image: carla.Image, or None if it did not arrive (nothing is drawn).
         False when the user asked to quit with the q key."""
         if image is None or not (self._has_window or self._writer is not None):
             return True
-        hud = draw_warning_hud(image_to_bgr(image), result, self._mode, self._warning_cfg, truth)
+        hud = draw_warning_hud(image_to_bgr(image), result, self._mode, self._warning_cfg, truth, person_drives)
         if self._writer is not None:
             self._writer.write(hud)
         if not self._has_window:
@@ -262,12 +271,20 @@ def choose_pedals(command, truth, ego_speed_mps, has_crashed):
     return command.throttle, command.brake, False
 
 
-def drive_ego(ego_lane, command, frame_data, has_crashed):
-    """Apply the pedals and the steering to the ego, and note the pedals in frame_data."""
-    throttle, brake, is_safety_brake = choose_pedals(
-        command, frame_data.truth, frame_data.ego_speed_mps, has_crashed)
+def drive_ego(ego_lane, command, frame_data, has_crashed, person=None):
+    """Apply the pedals and the steering to the ego, and note the pedals in frame_data.
+
+    person: DriverInput of who is at the wheel, or None when the ACC drives.
+    """
+    if person is not None:
+        ego_lane.keep_current_lane()
+        throttle, brake, steer, is_safety_brake = person.throttle, person.brake, person.steer, False
+    else:
+        throttle, brake, is_safety_brake = choose_pedals(
+            command, frame_data.truth, frame_data.ego_speed_mps, has_crashed)
+        steer = ego_lane.steer()
     frame_data.throttle, frame_data.brake, frame_data.safety_brake = throttle, brake, is_safety_brake
-    ego_lane.vehicle.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=ego_lane.steer()))
+    ego_lane.vehicle.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=steer))
 
 
 def spawn_collision_sensor(world, parent):

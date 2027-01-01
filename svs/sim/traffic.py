@@ -131,6 +131,12 @@ class LaneKeeper:
             inside = inside or cur.is_junction
         return best
 
+    def keep_current_lane(self):
+        """Keep the lane the vehicle is in now: a person may have changed lane."""
+        wp = driving_waypoint(self.map, self.vehicle.get_location())
+        if wp is not None and not wp.is_junction:      # roads overlap in a junction: the lane there is unreliable
+            self.lane_id = wp.lane_id
+
     def _followed_lane_waypoint(self, location):
         """The followed vehicle's lane at our position along it. By geometry, not lane id: next to
         each other, two lanes of the same direction can have ids of opposite sign (Town06)."""

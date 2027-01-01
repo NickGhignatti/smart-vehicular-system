@@ -1,0 +1,3 @@
+# Optional: drive the ego with a real steering wheel (python -m svs run --wheel).
+-r requirements.txt
+pygame==2.6.1

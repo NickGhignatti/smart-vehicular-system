@@ -58,6 +58,7 @@ bash scripts/benchmark.sh                                           # all sensor
 OUT=outputs/long SECONDS_PER_RUN=300 SEEDS=1 NAMES=baseline bash scripts/benchmark.sh   # long runs of the report
 python -m svs run --scenario fast_cut_in --seed 2 --mode camera --video
 python -m svs -v run --scenario slow_cut_in --seed 1 --no-display   # -v: position of the car cutting in
+python -m svs run --scenario fast_jam --wheel                       # touch wheel or pedals to drive, button to go back to the ACC
 python -m svs evaluate outputs/recordings/carla                     # all recordings in a folder
 python -m svs --set fusion.sigma_accel_mps2=2.5 evaluate "outputs/recordings/carla/slow_jam_*.npz"
 python -m svs calibrate "outputs/recordings/carla/fast_jam_*.npz"
