@@ -10,7 +10,7 @@ The project uses CARLA 0.9.16 with a Python 3.10 client, whose version must matc
 The simulation runs in **synchronous mode** with a fixed time step of 0.05 s (20 Hz).
 In this mode the server advances only when the client requests a new tick, so every sensor reading can be matched to the simulation frame that produced it,
 and the processing time of the client does not change the simulated dynamics.
-All random choices (spawn points, vehicle models, scenario events) are drawn from a seeded generator, so every run can be reproduced.
+All random choices (spawn points, vehicle colours, scenario events) are drawn from a seeded generator, so every run can be reproduced.
 
 The scenarios run on **Town06**, which offers long straight roads with several lanes in the same direction.
 Straight sections are needed to separate the behaviour of the estimator from the lane-keeping errors of the scripted vehicles on curves,

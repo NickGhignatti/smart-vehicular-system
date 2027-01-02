@@ -16,7 +16,7 @@ The four scenarios (.ref {tab-scenarios}) differ in two things:
 - **cut-in**: whether a car from the next lane squeezes in front of the ego.
 
 A run lasts 90 s at 20 Hz. The cut-in is planned at a random time between 25 s and 40 s, then the car waits for a gap it fits in: in the 30 cut-in runs it starts to move in between 40 s and 68 s.
-Each scenario is run three times with different random seeds (start point, car models, stops of the first car).
+Each scenario is run three times with different random seeds (start point, stops of the first car, gaps and driving style of the others).
 
 ### Sensor settings
 
