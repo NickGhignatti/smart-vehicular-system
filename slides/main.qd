@@ -1,0 +1,206 @@
+.docname {Camera-Radar Sensor Fusion for Lead Vehicle Tracking in Stop-and-Go Traffic}
+.docdescription {Smart Vehicular Systems project presentation}
+.docauthors
+    - Ettore Farinelli
+    - Nicolò Ghignatti
+.doctype {slides}
+.doclang {English}
+.theme {beaver} layout:{beamer}
+.slides transition:{none}
+.pageformat width:{1280px} height:{720px} alignment:{start}
+.font size:{32px}
+
+.css
+    h1 { font-size: 1.7em !important; }
+    figure { flex-shrink: 0; }
+
+.pagemargin {bottomrightcorner}
+    .currentpage
+
+.center
+    #! .docname
+
+    .foreach {.docauthors}
+        name info:
+        **.name** .br
+
+    *Smart Vehicular Systems*, Academic Year 2025/2026
+
+## The problem
+
+.row gap:{1cm}
+    .container
+        In a queue the car ahead keeps stopping and moving again. One distraction closes the gap.
+
+        - **Camera**: knows what a car is, guesses the distance
+        - **Radar**: measures distance and speed, but takes a manhole cover for a car
+
+        **Idea**: combine them, then warn the driver or slow down gently.
+
+    !(580)[The live window](../report/figures/hud.png)
+
+## Goals
+
+1. Estimate **gap** and **closing speed** with less noise than one sensor alone
+2. Give **fewer false warnings** without missing the dangerous moments
+3. Stay stable in **stop-and-go** traffic
+
+Everything runs in the **CARLA** simulator, at 20 frames per simulated second.
+
+## Sensors
+
+.row gap:{1cm}
+    !(580)[Top view of the sensors](../report/figures/sensor-layout-top.svg)
+
+    | Sensor | Setup |
+    |---|---|
+    | RGB camera | 640 × 360 px, 60° |
+    | Radar | 30°, 80 m, 6000 points/s |
+    | Ego speed | from the simulator |
+
+CARLA's radar and vehicle boxes are perfect, so we **add noise**, lost detections and false radar targets.
+
+## One frame, step by step
+
+.mermaid
+    flowchart LR
+        CAM[Camera] --> CP[gap ± error]
+        RAD[Radar] --> RP[gap, speed ± error]
+        CP --> KF[Kalman filter]
+        RP --> KF
+        KF --> W[TTC warning]
+        KF --> ACC[Gap controller]
+        ACC --> CAR[Throttle / brake]
+
+- Every measurement carries its **expected error**
+- The same code runs live and on recordings: camera only, radar only and both get **the same measurements**
+
+## Camera: find the car, guess the distance
+
+.row gap:{1cm}
+    !(580)[Lead selection](../report/figures/lead-selection.png)
+
+    .container
+        The lead is the nearest box in our lane.
+
+        Two distances, averaged by precision:
+
+        - **ground plane**: $ d = h / \tan \alpha $
+        - **known width**: $ d = f \, W / w $
+
+## Radar: keep only what is ahead
+
+.row gap:{1cm}
+    !(580)[Radar points from above](../report/figures/radar-top-view.png)
+
+    .container
+        - Keep the points in a **front corridor**, which bends with the road
+        - The nearest group is the lead
+        - Percentile and median ignore isolated wrong points
+
+## Fusion: the Kalman filter
+
+.row gap:{1cm}
+    !(640)[The filter on a recorded run](../report/figures/filter-zoom.png)
+
+    .container
+        State: gap $ g $ and its rate $ \dot g $
+
+        1. **Predict** the next state
+        2. **Reject** what is too far from it
+        3. **Correct** with weight $ 1 / \sigma^2 $
+
+A new track needs the camera to confirm it: a false radar target does not start a warning. Only exception: a vehicle-like target within 25 m and with TTC below 2 s.
+
+## Warning: no flickering
+
+.row gap:{1cm}
+    !(600)[Plain threshold and stable warning](../report/figures/warning-stability.png)
+
+    .container
+        $ \mathrm{TTC} = \text{gap} / \text{closing speed} $
+
+        - On below 2.5 s, for 3 frames in a row
+        - Off above a higher threshold
+        - Stays on for at least 1 s
+
+## Controller: release early, brake late
+
+.row gap:{1cm}
+    !(640)[Rolling distance and speed cap](../report/figures/coasting.png)
+
+    .container
+        - Lets the car **roll** before using the brake
+        - Limits acceleration and jerk
+        - TTC below 1.2 s: **emergency** brake
+
+## A car cuts in
+
+!(1160)[Three moments of a cut-in](../report/figures/cut-in.png)
+
+Beside us the distance is unreliable, so we watch the **edge of the box**: if it moves fast towards our lane, the ego stops gently and lets the car in.
+
+## Live demo
+
+```bash
+python -m svs --town Town06 run --scenario fast_cut_in
+python -m svs --town Town06 run --scenario fast_jam --wheel
+```
+
+- Without the wheel: the system drives, brakes and warns
+- With the wheel: touch a pedal or steer to take over, then the system **only warns**
+
+## How we tested it
+
+| What | How |
+|---|---|
+| Scenarios | slow or fast queue, with or without a cut-in |
+| Sensor settings | baseline, 2 camera resolutions, 2 radar densities |
+| Runs | 60 runs of 90 s, 3 random seeds |
+| Real drivers | 1228 windows of 60 s from the NGSIM data set |
+
+## Result: gap error
+
+.row gap:{1cm}
+    !(640)[Gap error by distance](../report/figures/estimation-by-range.png)
+
+    .container
+        - Much better than the **camera** at every distance
+        - Better than the **radar** only between 1.5 and 3 m, thanks to the cut-in runs (below 1.5 m: too few frames)
+        - Worse than the radar beyond 5 m
+
+## Result: false warnings
+
+| Baseline, 12 runs | Radar | Camera | Fusion |
+|---|---|---|---|
+| Gap error (RMSE) | 0.28 m | 0.59 m | **0.24 m** |
+| False warnings | 0 | 33 | 0 |
+
+The camera alone is not enough. The radar alone is already as good as the fusion **for the warnings**.
+
+## Result: driving
+
+| Scenario | Runs | Runs with a contact |
+|---|---|---|
+| Queue, no cut-in | 30 | **0** |
+| Queue with a cut-in | 30 | **13** |
+
+- All 13 contacts are **on the side**, where the front sensors cannot see
+- Better front sensors do not help: the limit is **where** they look
+
+## Compared with real drivers
+
+!(1080)[Human drivers and our system](../report/figures/human-vs-system.png)
+
+Gentler braking (0.56 against 1.37 m/s²) and a smoother ride. The human windows contain no cut-ins like ours.
+
+## Conclusions
+
+- The fusion clearly beats the camera, and the radar only at short distance
+- No contacts in a normal queue, and a calmer drive than humans
+- **Limits**: queues only, one car at a time, nothing sees beside us
+
+**Next step**: side sensors, and weights that depend on the distance.
+
+.center
+    **Thank you. Questions?**
