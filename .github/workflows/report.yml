@@ -1,11 +1,11 @@
-name: Report
+name: Report and slides
 
 on:
   push:
     branches: [master]
-    paths: ['report/**', '.github/workflows/report.yml']
+    paths: ['report/**', 'slides/**', 'site/**', '.github/workflows/report.yml']
   pull_request:
-    paths: ['report/**', '.github/workflows/report.yml']
+    paths: ['report/**', 'slides/**', 'site/**', '.github/workflows/report.yml']
   workflow_dispatch:
 
 permissions:
@@ -20,22 +20,26 @@ jobs:
 
       # --strict fails the job on any Quarkdown error instead of rendering an error box
       # --pdf-no-sandbox: Ubuntu 24.04 runners block Chrome's user-namespace sandbox
+      # --allow global-read: the slides reuse the figures in report/
       - name: Build PDF
-        run: quarkdown c report/main.qd --strict --pdf --pdf-no-sandbox -o build/pdf --out-name report
-      - name: Build HTML
-        run: quarkdown c report/main.qd --strict -o build/html --out-name report
-
-      - id: site
-        run: echo "dir=$(dirname "$(find build/html -name index.html | head -1)")" >> "$GITHUB_OUTPUT"
+        run: |
+          quarkdown c report/main.qd --strict --pdf --pdf-no-sandbox -o build/pdf --out-name report
+          quarkdown c slides/main.qd --strict --allow global-read --pdf --pdf-no-sandbox -o build/pdf --out-name slides
+      - name: Build site
+        run: |
+          quarkdown c report/main.qd --strict -o build/site --out-name report
+          quarkdown c slides/main.qd --strict --allow global-read -o build/site --out-name slides
+          cp site/index.html build/site/
+          test -f build/site/report/index.html && test -f build/site/slides/index.html
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: report-pdf
+          name: pdf
           path: build/pdf
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: ${{ steps.site.outputs.dir }}
+          path: build/site
 
   deploy:
     if: github.event_name == 'push'

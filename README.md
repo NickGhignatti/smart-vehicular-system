@@ -12,7 +12,7 @@ In a traffic queue the car ahead keeps stopping and moving again. This project t
 - **Output:** a collision warning based on **time-to-collision** (TTC = gap / closing speed), and a controller (**ACC**)
   that drives the car in the queue.
 
-More: [report](https://nickghignatti.github.io/smart-vehicular-system/) (numbers, figures, references) ·
+More: [report and slides](https://nickghignatti.github.io/smart-vehicular-system/) (numbers, figures, references) ·
 [how it works](docs/HOW_IT_WORKS.md) (short map of the code).
 
 ## Quick start
@@ -165,7 +165,7 @@ Baseline setting, 12 runs of 90 s:
 | The simulation runs in slow motion | In the log, `t=` should grow by 1 every second. If it is slower: `--set camera.width=320 --set camera.height=180`. |
 | `No steering wheel found` | Connect it to the computer that runs `python -m svs`, not to the CARLA server. |
 
-## Reproduce the report
+## Reproduce the report and slides
 
 <details>
 <summary>Sensor study, human driver data, PDF</summary>
@@ -194,10 +194,11 @@ done
 python -m svs human-baseline outputs/benchmark/baseline/recordings/carla outputs/ngsim/*.csv
 ```
 
-**PDF.** CI builds it from [`report/`](report/). With [Quarkdown](https://quarkdown.com) installed:
+**PDF.** CI builds them from [`report/`](report/) and [`slides/`](slides/). With [Quarkdown](https://quarkdown.com) installed:
 
 ```bash
 quarkdown c report/main.qd --strict --pdf -o build/pdf --out-name report
+quarkdown c slides/main.qd --strict --allow global-read --pdf -o build/pdf --out-name slides   # reads report/figures
 ```
 
 </details>
@@ -219,7 +220,7 @@ svs/
   control/       ACC
   sim/           everything that talks to CARLA, and the steering wheel
   data/          recording format (.npz)
-docs/  report/  scripts/  config/  tests/
+docs/  report/  slides/  site/  scripts/  config/  tests/
 ```
 
 On exit every run removes its cars and restores the server settings, so a shared simulator is not left frozen.
